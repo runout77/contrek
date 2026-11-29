@@ -24,12 +24,13 @@ The image below shows a simple example. Every non-white pixel is considered part
 
 ![alt text](contrek.png "Contour tracing")
 
-
-# Why Contrek?
+## Why Contrek?
 
 Most contour tracing libraries process an image sequentially. That approach is perfectly adequate for many workloads, but it becomes less practical once images become very large or when memory usage starts to matter.
 
 Contrek supports monothread extraction but also different strategies.
+
+## Processing modes
 
 ### Mode 1: Single-threaded processing
 
@@ -267,8 +268,41 @@ The benchmark source code and the datasets used for testing are available here:
 
 👉 **[test_contrek](https://github.com/runout77/test_contrek)**
 
+### Native C++ vs Pure Ruby
 
-## Prerequisites
+One of the largest examples included in the test suite processes the image `sample_1200x800.png`.
+
+Pure Ruby:
+
+```ruby
+{
+  scan: 775.435,
+  build_tangs_sequence: 38.916,
+  plot: 101.876,
+  compress: 0.002,
+  total: 916.229
+}
+```
+
+Native C++:
+
+```ruby
+{
+  scan: 5.077,
+  build_tangs_sequence: 0.697,
+  plot: 2.004,
+  compress: 0.000,
+  total: 7.781
+}
+```
+
+On the reference machine used for development (AMD Ryzen 7 3700X, Ubuntu, 64 GB RAM), the native implementation is roughly 130× faster for this workload.
+
+As always with benchmarks, these numbers should be considered indicative rather than absolute. Actual performance depends on image content, compression settings and hardware.
+
+## Installation
+
+### Prerequisites
 
 For small and medium-sized images no special configuration is required.
 
@@ -282,14 +316,13 @@ sudo apt-get install libgoogle-perftools-dev
 
 For additional tuning options (zlib-ng, thread configuration, memory allocator and other performance-related settings), see **[PERFORMANCE.md](PERFORMANCE.md)**.
 
-> **Platform support**
->
+### Platform support
+
 > Native extensions are currently supported on **Linux** and **macOS**.
 >
 > Windows is not supported because the implementation relies on POSIX threading primitives and platform-specific memory management. Running under **WSL2** is currently the recommended approach for Windows users.
 
-
-# Installation
+### Ruby gem
 
 Add the gem to your application's Gemfile:
 
@@ -316,7 +349,9 @@ Ubuntu / Debian:
 sudo apt install libtiff-dev libgeotiff-dev
 ```
 
-# Usage
+## Usage
+
+### Quick start
 
 The simplest way to use Contrek is through the `Contrek.contour!` helper.
 
@@ -353,10 +388,9 @@ Metadata includes timing information (expressed in milliseconds), the number of 
 }
 ```
 
-The actual polygon coordinates are discussed later in the **Result** section.
+The actual polygon coordinates are discussed later in the **Results** section.
 
-
-## Pure Ruby implementation
+### Pure Ruby implementation
 
 By default Contrek uses the native C++ implementation.
 
@@ -375,40 +409,7 @@ result = Contrek.contour!(
 )
 ```
 
-## Performance Native vs Pure
-
-One of the largest examples included in the test suite processes the image `sample_1200x800.png`.
-
-Pure Ruby:
-
-```ruby
-{
-  scan: 775.435,
-  build_tangs_sequence: 38.916,
-  plot: 101.876,
-  compress: 0.002,
-  total: 916.229
-}
-```
-
-Native C++:
-
-```ruby
-{
-  scan: 5.077,
-  build_tangs_sequence: 0.697,
-  plot: 2.004,
-  compress: 0.000,
-  total: 7.781
-}
-```
-
-On the reference machine used for development (AMD Ryzen 7 3700X, Ubuntu, 64 GB RAM), the native implementation is roughly 130× faster for this workload.
-
-As always with benchmarks, these numbers should be considered indicative rather than absolute. Actual performance depends on image content, compression settings and hardware.
-
-
-## Working with the C++ API
+### Working with the native API
 
 The helper method is convenient for most applications, but it is also possible to access the native classes directly.
 
@@ -446,8 +447,7 @@ png_image.save("result.png")
 
 Using the low-level API is useful when building custom processing pipelines or when more control over the tracing process is required.
 
-
-## Reading PNG images from Base64
+### Reading PNG images from Base64
 
 When image data is already available as a Base64 string there is no need to write it to disk first.
 
@@ -457,8 +457,7 @@ png_bitmap = CPPRemotePngBitMap.new(
 )
 ```
 
-
-## Processing raw memory buffers
+### Processing raw memory buffers
 
 Contrek is not limited to PNG files.
 
@@ -514,7 +513,7 @@ which produces
 
 This interface is particularly useful when image data comes from another application, a network stream or an in-memory processing stage rather than from a PNG file.
 
-# Multithreading
+## Multithreading
 
 Both the native C++ implementation and the pure Ruby implementation expose the same multithreading interface.
 
@@ -557,39 +556,7 @@ number_of_threads: nil
 
 The native implementation uses the number of available CPU cores reported by the operating system.
 
-## A note about determinism
-
-By default, the merge stage is **non-deterministic** to maximize performance and thread utilization.
-
-Each stripe is processed independently, and adjacent stripes are merged opportunistically as soon as they become available. Depending on thread scheduling, the merge order may differ between runs.
-
-For example, given three stripes:
-
-```
-B1   B2   B3
-```
-
-one execution may merge them like this:
-
-```
-(B1 + B2) + B3
-```
-
-while another execution may produce:
-
-```
-B1 + (B2 + B3)
-```
-
-Both executions generate equivalent polygons, but the order of intermediate merge operations is different so the final coordinate sequence is not guaranteed to be byte-for-byte identical across executions.
-
-If you require byte-for-byte reproducible outputs across different runs, you can enable the **deterministic merge mode** (setting `deterministic: true`).
-
-In deterministic mode, stripes are merged strictly according to a fixed binary reduction tree based on their order and index.
-
-> **Requirement:** Deterministic mode requires an **even number of stripes/tiles** to process correctly.
-
-## Native execution
+### Native execution
 
 When the `native` option is omitted, Contrek automatically uses the C++ implementation.
 
@@ -628,7 +595,39 @@ Example timings:
 
 The reported timings include tracing, polygon reconstruction and coordinate compression.
 
-# Tracking model
+### Deterministic merging
+
+By default, the merge stage is **non-deterministic** to maximize performance and thread utilization.
+
+Each stripe is processed independently, and adjacent stripes are merged opportunistically as soon as they become available. Depending on thread scheduling, the merge order may differ between runs.
+
+For example, given three stripes:
+
+```
+B1   B2   B3
+```
+
+one execution may merge them like this:
+
+```
+(B1 + B2) + B3
+```
+
+while another execution may produce:
+
+```
+B1 + (B2 + B3)
+```
+
+Both executions generate equivalent polygons, but the order of intermediate merge operations is different so the final coordinate sequence is not guaranteed to be byte-for-byte identical across executions.
+
+If you require byte-for-byte reproducible outputs across different runs, you can enable the **deterministic merge mode** (setting `deterministic: true`).
+
+In deterministic mode, stripes are merged strictly according to a fixed binary reduction tree based on their order and index.
+
+> **Requirement:** Deterministic mode requires an **even number of stripes/tiles** to process correctly.
+
+## Tracing model
 
 Contrek works on a cell-based representation. Each pixel is treated as a square with four explicit vertices. During tracing, polygons are built by walking along the edges separating matching and non-matching cells.
 
@@ -650,7 +649,7 @@ This representation makes it easier to preserve topology and simplifies the reco
 ```
 
 
-## Connectivity
+### Connectivity
 
 Neighbouring pixels can be connected using either **4-connectivity** or **8-connectivity**.
 
@@ -679,7 +678,22 @@ result = Contrek.contour!(
 The choice mainly affects how diagonally touching regions are interpreted.
 
 
-## Multiclass Polygonization
+### Topology
+
+The `topology` option controls how polygon rings are traced at diagonal contacts.
+
+| Complementary (default) | Planar |
+| :---: | :---: |
+| ![Complementary topology](docs/images/topology_complementary.svg) | ![Planar topology](docs/images/topology_planar.svg) |
+| Holes may become part of the exterior ring (exverted holes). | Exverted holes are extracted as separate interior rings. |
+
+Both modes preserve the original raster surface and integer coordinates.
+
+Planar topology is available with 4-connectivity only. With 8-connectivity, complementary topology is automatically used.
+
+**Note:** Planar topology support for tile and stripe merging is still under development.
+
+### Multiclass polygonization
 
 Contrek supports multiclass polygonization, extracting contours for multiple pixel classes in a single processing pass.
 Enable it using the `multiclass: true` option:
@@ -699,12 +713,62 @@ result = Contrek.contour!(
 Each polygon retains its original pixel value in the `class` attribute. Regions belonging to different classes remain separate, while regions of the same class can be merged across tile boundaries.
 Multiclass processing is supported by both the Ruby and native C++ implementations, including streaming mergers.
 
-## Merging External Geometry
+## Stripe merging
+
+### How stripe merging works
+
+The contour tracing itself is relatively straightforward.
+
+The more challenging part is reconstructing polygons that cross the boundary between two independently processed image stripes.
+
+This reconstruction step is what allows Contrek to support both streaming and parallel execution without changing the resulting geometry.
+
+For example, if the image is 20 pixels wide and split into two bands, the first band may span from x=0 to x=9 (10 pixels), and the second from x=9 to x=19 (11 pixels).
+The vertical column at x=9 is therefore the shared region.
+
+```md
+01234567890123456789
+---------*----------
+```
+
+Each stripe is processed independently, exactly as if it were a separate image.
+
+The shared column guarantees that contours intersecting the boundary are visible from both sides.
+
+Once tracing has completed, adjacent stripes are merged.
+
+The merge algorithm identifies polygons that continue across the shared boundary, splits them into matching segments and reconnects them into a single continuous contour.
+
+The same operation is then repeated recursively until only one stripe remains.
+
+In other words, Contrek never attempts to trace the whole image at once.
+
+Instead, it repeatedly combines smaller topologically consistent pieces into a larger one.
+
+This strategy makes it possible to process images whose full size would otherwise exceed the available memory.
+
+### Polygon reconstruction
+
+Internally, polygons crossing a stripe boundary are temporarily divided into smaller pieces.
+
+The merge stage reconnects these pieces by matching their endpoints inside the shared region.
+
+Outer boundaries are reconstructed first.
+
+Inner boundaries (holes) are processed afterwards and inserted back into their corresponding outer polygon.
+
+This separation considerably simplifies the reconstruction logic while preserving the topology of the original image.
+
+Once every stripe has been merged into a single dataset, the optional coordinate-compression algorithms are applied.
+
+At this point the resulting polygons are identical to those that would have been obtained by processing the image in a single pass, while requiring substantially less memory.
+
+### Merging external geometry
 
 Contrek's merger can process polygon data produced by external contour
 extractors, provided that the input geometry follows the requirements below.
 
-### The Laws of the Tiles
+#### The Laws of the Tiles
 
 1. **Adjacent tiles must share an overlap and have identical exposed boundary sequences.**
    Adjacent tiles must share a single scanline of overlap. The exposed contour
@@ -747,7 +811,7 @@ extractors, provided that the input geometry follows the requirements below.
    when they have the same Y: top to bottom, and left to right at the same
    vertical position.
 
-### Boundary Validation
+#### Boundary validation
 
 By default, Contrek validates the shared boundaries of adjacent tiles when merging externally supplied geometries. Boundary coordinates must match exactly, including intermediate vertices. Otherwise, the merger raises a `Tile boundary mismatch` error.
 
@@ -757,12 +821,14 @@ This validation can be disabled by setting `unsafe_mode: true`, avoiding validat
 
 **Important:** Boundary validation prioritizes correctness over performance and introduce additional processing overhead. Experienced users who can guarantee that their input geometries satisfy the Laws of the Tiles can enable `unsafe_mode: true` to bypass validation entirely and achieve maximum merging performance. This option can also be useful during debugging to isolate merging issues from validation errors.
 
-# Results
+## Results
 
 The tracing result contains two kinds of information:
 
 - the extracted polygons;
 - metadata describing how they were produced.
+
+### Polygon coordinates
 
 Polygon coordinates are available through
 
@@ -812,7 +878,7 @@ The conversion is performed only on the Ruby side. Internally, the native implem
 For pure Ruby (`native: false`) both methods return the same point-based representation.
 
 
-## Bounding boxes
+### Bounding boxes
 
 If bounding boxes are required they can be generated during tracing instead of computing them afterwards.
 
@@ -842,7 +908,7 @@ Each polygon will then include an additional `bounds` entry.
 Since bounds are computed while polygons are being built, requesting them has almost no additional cost.
 
 
-# Metadata
+### Metadata
 
 Execution metadata is available through
 
@@ -870,7 +936,7 @@ Typical information includes
 The content of `options` is simply the configuration originally passed to the tracing engine.
 
 
-# Treemap
+### Treemap
 
 Besides returning polygon coordinates, Contrek can also describe how polygons are nested inside one another.
 
@@ -946,70 +1012,19 @@ result.metadata[:treemap]
 ```
 C, D and E will get the same pair (**[1, 0]**) because are all placed inside the first (0) inner sequence of B.
 
-
-# How stripe merging works
-
-The contour tracing itself is relatively straightforward.
-
-The more challenging part is reconstructing polygons that cross the boundary between two independently processed image stripes.
-
-This reconstruction step is what allows Contrek to support both streaming and parallel execution without changing the resulting geometry.
-
-For example, if the image is 20 pixels wide and split into two bands, the first band may span from x=0 to x=9 (10 pixels), and the second from x=9 to x=19 (11 pixels).
-The vertical column at x=9 is therefore the shared region.
-
-```md
-01234567890123456789
----------*----------
-```
-
-Each stripe is processed independently, exactly as if it were a separate image.
-
-The shared column guarantees that contours intersecting the boundary are visible from both sides.
-
-Once tracing has completed, adjacent stripes are merged.
-
-The merge algorithm identifies polygons that continue across the shared boundary, splits them into matching segments and reconnects them into a single continuous contour.
-
-The same operation is then repeated recursively until only one stripe remains.
-
-In other words, Contrek never attempts to trace the whole image at once.
-
-Instead, it repeatedly combines smaller topologically consistent pieces into a larger one.
-
-This strategy makes it possible to process images whose full size would otherwise exceed the available memory.
-
-
-## Polygon reconstruction
-
-Internally, polygons crossing a stripe boundary are temporarily divided into smaller pieces.
-
-The merge stage reconnects these pieces by matching their endpoints inside the shared region.
-
-Outer boundaries are reconstructed first.
-
-Inner boundaries (holes) are processed afterwards and inserted back into their corresponding outer polygon.
-
-This separation considerably simplifies the reconstruction logic while preserving the topology of the original image.
-
-Once every stripe has been merged into a single dataset, the optional coordinate-compression algorithms are applied.
-
-At this point the resulting polygons are identical to those that would have been obtained by processing the image in a single pass, while requiring substantially less memory.
-
-
-# Standalone C++ library
+## Standalone C++ library
 
 Although Contrek is distributed as a Ruby gem, the tracing engine itself is a standalone C++17 library.
 
 The C++ code has no dependency on Ruby and can be integrated into other projects directly.
 
-## Requirements
+### Requirements
 
 - CMake 3.10 or newer
 - A C++17 compiler
 - ZLIB (required for PNG support)
 
-## Building the examples
+### Building the examples
 
 ```bash
 # Navigate to the core folder
@@ -1029,7 +1044,7 @@ make
 The examples are a good starting point for understanding the native API and evaluating the library without involving Ruby.
 
 
-## Integrating the library
+### Integrating the library
 
 The easiest way to embed Contrek into an existing C++ project is to copy the `PolygonFinder` directory into your source tree and add it as a CMake subdirectory.
 
@@ -1045,7 +1060,7 @@ target_link_libraries(my_app PRIVATE ContrekLib)
 No Ruby components are required.
 
 
-## Basic example
+### Basic example
 
 A minimal program looks like this:
 
@@ -1073,8 +1088,7 @@ int main() {
 
 The API intentionally stays close to the concepts used by the Ruby wrapper, making it easy to switch between the two interfaces.
 
-
-# License
+## License
 
 Contrek uses a dual-license model:
 
@@ -1083,12 +1097,11 @@ Contrek uses a dual-license model:
 
 See [LICENSE.md](LICENSE.md) for full details.
 
-
-# Changelog
+## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md) for a complete list of changes.
 
-# History
+## History
 The algorithm was originally developed by me in 2018 when I was commissioned to create a Rails web application whose main objective was to census buildings from GoogleMAPS; the end user had to be able to select their home building by clicking its roof on the map which had to be identified as a clickable polygon. The solution was to configure GoogleMAPS to render buildings of a well-defined color (red), and at each refresh of the same to transform the div into an image (html2canvas) then process it server side returning the polygons to be superimposed again on the map. This required very fast polygons determination. Searching for a library for tracing the contours I was not able to find anything better except OpenCV which however seemed to me a very heavy dependency. So I decided to write my algorithm directly in the context of the ROR application. Once perfected, it was already usable but a bit slow in the higher image resolutions. So I decided to write the counterpart in C++, which came out much faster and which I then used as an extension on Ruby by means of Rice.
 
 I thought that the algorithm had excellent qualities but I never had the time to develop it further. A few months ago I decided to publish it as a gem, freely usable. The gem includes the C++ extension. There is also a [Rails 7.1 demo project](https://github.com/runout77/contrek_rails) that uses the gem and proposes the same scheme I described above. Starting from a GoogleMAPS map, the server receives the image and returns the outlines to be drawn again on the same. It is a great way to test an applicative use of this gem. Enjoy!.

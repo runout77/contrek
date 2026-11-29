@@ -15,6 +15,8 @@
 #include <vector>
 #include <utility>
 #include <deque>
+#include <stdexcept>
+#include <iterator>
 #include "NodeCluster.h"
 #include "Node.h"
 #include "RectBounds.h"
@@ -86,6 +88,7 @@ void NodeCluster::build_tangs_sequence() {
 }
 
 Node* NodeCluster::add_node(int min_x, int max_x, int y, char name, int offset, unsigned int class_id) {
+  if (options->topology == Topology::PLANAR) offset = 1;
   vert_nodes[y].emplace_back(min_x, max_x, y, this, name, class_id);
 
   Node& node = vert_nodes[y].back();
@@ -128,9 +131,7 @@ void NodeCluster::plot(int versus) {
       poly.class_id = root_node->class_id;
       Node *next_node = nullptr;
       if ((root_node)->tangs_sequence.size() > 0)  // front() or back() on empty list is undefined
-      { versus == Node::A ?
-          next_node = root_node->get_tangent_node_by_virtual_index(root_node->tangs_sequence.back()) :
-          next_node = root_node->get_tangent_node_by_virtual_index(root_node->tangs_sequence.front());
+      { next_node = root_node->first_valid_tangent(versus, options->topology == Topology::PLANAR);
       }
       if (next_node != nullptr)
       { Point beginning_point;
@@ -144,7 +145,7 @@ void NodeCluster::plot(int versus) {
       }
 
       if ((this->nodes > 0) && (next_node != nullptr))
-      { plot_node(poly.outer, next_node, root_node, versus, poly.bounds);
+      { plot_node(poly.outer, next_node, root_node, versus, poly.bounds, poly.inner);
       }
 
       if (next_node == nullptr) {
@@ -170,7 +171,8 @@ void NodeCluster::plot(int versus) {
       }
 
       if (poly.outer.size() > 0)
-      { this->polygons.push_back(poly);
+      { clear_exverted_marks();
+        this->polygons.push_back(std::move(poly));
         this->sequences.push_back(std::move(this->plot_sequence));
 
         int index_inner = 0;
@@ -212,6 +214,17 @@ void NodeCluster::plot(int versus) {
             }
           }
 
+          if (next_node != nullptr && options->topology == Topology::PLANAR) {
+            if (first->exverted_with(next_node)) {
+              auto& reverse = next_node->tangs_sequence[next_node->find_tangent_index(first)];
+              if (!(reverse & Node::TANG_EXVERTED)) {
+                marked_tangents.push_back(&reverse);
+                reverse |= Node::TANG_EXVERTED;
+              }
+              next_node = first->my_next(next_node, inner_v, Node::INNER, true, true);
+            }
+          }
+
           if (next_node != nullptr)
           { inner_sequence.push_back(next_node->coords_entering_to(first, inner_v, Node::INNER));
             Node* last_node = plot_inner_node(inner_sequence, next_node, inner_v, first, root_node, next_node);
@@ -219,8 +232,22 @@ void NodeCluster::plot(int versus) {
             if (inner_sequence.back() != last_coord) {
               inner_sequence.push_back(last_coord);
             }
+
+            if (options->topology == Topology::PLANAR) {
+              for (const uint32_t tangent : first->tangs_sequence) {
+                if (!(tangent & Node::TANG_EXVERTED)) continue;
+                Node* other_node = first->get_tangent_node_by_virtual_index(tangent);
+                const Point position = first->exverted_pos(other_node);
+                auto start = std::find(inner_sequence.begin(), inner_sequence.end(), position);
+                if (start == inner_sequence.end()) continue;
+                auto end = std::find(inner_sequence.rbegin(), inner_sequence.rend(), position);
+                if (start == std::prev(end.base())) continue;
+                polygons.back().inner.emplace_back(std::next(start), end.base());
+                inner_sequence.erase(std::next(start), end.base());
+              }
+            }
           }
-          this->polygons.back().inner.push_back(inner_sequence);
+          this->polygons.back().inner.push_back(std::move(inner_sequence));
           this->inner_plot->grab(this->inner_new);
           index_inner++;
         }
@@ -292,16 +319,12 @@ Node* NodeCluster::plot_inner_node(std::vector<Point>& sequence_coords, Node *no
     inner_plot->remove(current_node);
 
     Node *last_node = plot_sequence.back();
-    Node *next_node = current_node->my_next_inner(last_node, versus);
+    Node *next_node = current_node->my_next(last_node, versus, Node::INNER, options->topology == Topology::PLANAR);
     plot_sequence.push_back(current_node);
 
     bool plot = true;
     if (next_node->y == last_node->y) {
-      Node *n;
-      int virtual_index = (versus == Node::A ?
-        current_node->tangs_sequence.front() :
-        current_node->tangs_sequence.back());
-      n = current_node->get_tangent_node_by_virtual_index(virtual_index);
+      Node* n = current_node->first_valid_tangent(versus_inverter[versus], options->topology == Topology::PLANAR);
       plot = (n == next_node);
     }
     if (plot) {
@@ -330,12 +353,14 @@ Node* NodeCluster::plot_inner_node(std::vector<Point>& sequence_coords, Node *no
       sequence_coords.push_back(next_node->coords_entering_to(current_node, versus, Node::INNER));
     }
 
+    extract_exverted_rings(sequence_coords, polygons.back().inner);
+
     if (current_node->track_uncomplete()) {
       this->inner_new->push_back(current_node);
     } else {
       inner_new->remove(current_node);
     }
-    if (next_node == stop_at && stop_at->my_next_inner(current_node, versus) == initial_node) {
+    if (next_node == stop_at && stop_at->my_next(current_node, versus, Node::INNER, options->topology == Topology::PLANAR, false) == initial_node) {
       if (plot) {
         next_node->assign_lateral_inner_index(current_node, stop_at, versus);
       }
@@ -346,7 +371,7 @@ Node* NodeCluster::plot_inner_node(std::vector<Point>& sequence_coords, Node *no
   return current_node;
 }
 
-void NodeCluster::plot_node(std::vector<Point>& sequence_coords, Node *node, Node *start_node, int versus, RectBounds& bounds) {
+void NodeCluster::plot_node(std::vector<Point>& sequence_coords, Node *node, Node *start_node, int versus, RectBounds& bounds, std::list<std::vector<Point>>& inners) {
   Node *current_node = node;
 
   while (current_node != nullptr) {
@@ -354,17 +379,13 @@ void NodeCluster::plot_node(std::vector<Point>& sequence_coords, Node *node, Nod
     current_node->outer_index = start_node->outer_index;
 
     Node *last_node = plot_sequence.back();
-    Node *next_node = current_node->my_next_outer(last_node, versus);
+    Node *next_node = current_node->my_next(last_node, versus, Node::OUTER, options->topology == Topology::PLANAR);
 
     plot_sequence.push_back(current_node);
 
     bool plot = true;
     if (next_node->y == last_node->y) {
-      int virtual_index = (versus == Node::A ?
-          current_node->tangs_sequence.back() :
-          current_node->tangs_sequence.front());
-      Node *n = current_node->get_tangent_node_by_virtual_index(virtual_index);
-      plot = (n == next_node);
+      plot = (current_node->first_valid_tangent(versus, options->topology == Topology::PLANAR) == next_node);
     }
     if (plot) {
       Point start_coord = last_node->coords_entering_to(current_node, versus, Node::OUTER);
@@ -406,9 +427,26 @@ void NodeCluster::plot_node(std::vector<Point>& sequence_coords, Node *node, Nod
       }
     }
 
+    extract_exverted_rings(sequence_coords, inners);
+
     if (current_node == start_node && current_node->track_complete()) {
       break;
     }
     current_node = next_node;
   }
+}
+
+void NodeCluster::clear_exverted_marks() {
+  for (auto* tangent : marked_tangents) *tangent &= ~Node::TANG_EXVERTED;
+  marked_tangents.clear();
+}
+
+void NodeCluster::extract_exverted_rings(std::vector<Point>& sequence_coords, std::list<std::vector<Point>>& destination) {
+  for (const Point& position : exverting_positions) {
+    auto first = std::find(sequence_coords.begin(), sequence_coords.end(), position);
+    auto last = std::find(sequence_coords.rbegin(), sequence_coords.rend(), position);
+    destination.emplace_back(std::next(first), last.base());
+    sequence_coords.erase(std::next(first), last.base());
+  }
+  exverting_positions.clear();
 }

@@ -90,7 +90,7 @@ PolygonFinder::~PolygonFinder() {
 
 void PolygonFinder::scan() {
   int bpp = this->source_bitmap->get_bytes_per_pixel();
-  int offset = options.connectivity_offset;
+  int offset = options.connectivity_offset || options.topology == Topology::PLANAR;
 
   RGBMatcher* rgb_m = dynamic_cast<RGBMatcher*>(this->matcher);
 
@@ -107,7 +107,7 @@ void PolygonFinder::scan() {
 
 void PolygonFinder::multiclass_scan() {
   int bpp = this->source_bitmap->get_bytes_per_pixel();
-  int offset = options.connectivity_offset;
+  int offset = options.connectivity_offset || options.topology == Topology::PLANAR;
 
   if (bpp == 1) {
       auto fetcher = [](const unsigned char* p) { return static_cast<unsigned int>(p[0]); };

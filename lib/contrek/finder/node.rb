@@ -7,7 +7,8 @@ module Contrek
 
       attr_reader :min_x, :max_x, :y, :name, :tangs_sequence, :tangs_count, :data_pointer,
         :upper_start, :upper_end, :lower_start, :lower_end, :class_id
-      attr_accessor :track, :abs_x_index, :outer_index, :inner_index, :inner_left_index, :inner_right_index
+      attr_accessor :track, :abs_x_index, :outer_index, :inner_index, :inner_left_index, :inner_right_index,
+        :last_exverteds
 
       T_UP = -1
       T_DOWN = 1
@@ -47,6 +48,7 @@ module Contrek
         @lower_start = Float::INFINITY
         @lower_end = -1
         @cluster = cluster
+        @last_exverteds = []
         cluster.add_node(self, connectivity_offset)
       end
 
@@ -79,7 +81,7 @@ module Contrek
         {x: min_x, y: y + 1}
       end
 
-      def my_next(last, versus, mode)
+      def my_next(last, versus, mode, planar, mark_exverted = true)
         virtual_index = (last.y < y) ? -(last.abs_x_index + 1) : last.abs_x_index
         last_node_index = @tangs_sequence.index(virtual_index)
 
@@ -98,7 +100,43 @@ module Contrek
             (last_node_index == tangs_sequence.size - 1) ? last_node_index = 0 : last_node_index += 1
           end
         end
-        get_tangent_node_by_virtual_index(@tangs_sequence.at(last_node_index))
+        mynext = get_tangent_node_by_virtual_index(@tangs_sequence.at(last_node_index))
+
+        if mode == :outer && planar
+          while exverted_with?(mynext)
+            if last_exverteds.include?(@tangs_sequence[last_node_index])
+              @cluster.exverting_position << exverted_pos(mynext)
+            end
+            mynext.last_exverteds << ((y < mynext.y) ? -(abs_x_index + 1) : abs_x_index)
+            @cluster.marked_nodes << mynext
+            last_node_index = if versus == :o
+              (last_node_index + 1) % tangs_sequence.size
+            else
+              (last_node_index - 1) % tangs_sequence.size
+            end
+            mynext = get_tangent_node_by_virtual_index(@tangs_sequence.at(last_node_index))
+          end
+        end
+
+        if mode == :inner && planar
+          while exverted_with?(mynext)
+            if mark_exverted
+              if last_exverteds.include?(@tangs_sequence[last_node_index])
+                @cluster.exverting_position << exverted_pos(mynext)
+              end
+              mynext.last_exverteds << ((y < mynext.y) ? -(abs_x_index + 1) : abs_x_index)
+              @cluster.marked_nodes << mynext
+            end
+            last_node_index = if versus == :a
+              (last_node_index + 1) % tangs_sequence.size
+            else
+              (last_node_index - 1) % tangs_sequence.size
+            end
+            mynext = get_tangent_node_by_virtual_index(@tangs_sequence.at(last_node_index))
+          end
+        end
+
+        mynext
       end
 
       def assign_lateral_inner_index(my_prev_node, end_node, versus)
@@ -173,6 +211,32 @@ module Contrek
           end
         end
         @tangs_count = tangs_sequence.size
+      end
+
+      def first_valid_tangent(versus, planar)
+        index = (versus == :a) ? tangs_sequence.size - 1 : 0
+        step = (versus == :a) ? -1 : 1
+        while index >= 0 && index < tangs_sequence.size
+          node = get_tangent_node_by_virtual_index(tangs_sequence[index])
+          return node if !planar || !exverted_with?(node)
+          index += step
+        end
+        nil
+      end
+
+      def exverted_position_at(tangent_index)
+        exverted_pos(get_tangent_node_by_virtual_index(tangent_index))
+      end
+
+      def exverted_with?(other_node)
+        max_x == other_node.min_x || min_x == other_node.max_x
+      end
+
+      private
+
+      def exverted_pos(other_node)
+        {x: (max_x == other_node.min_x) ? max_x : min_x,
+         y: (@y > other_node.y) ? @y : other_node.y}
       end
     end
   end

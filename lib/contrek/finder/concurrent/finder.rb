@@ -56,7 +56,8 @@ module Contrek
                   bounds: true,
                   treemap: @options[:treemap],
                   connectivity: @options[:connectivity],
-                  multiclass: @options[:multiclass]
+                  multiclass: @options[:multiclass],
+                  topology: @options[:topology]
                 }.compact,
                 start_x: payload[:tile_start_x],
                 end_x: payload[:tile_end_x]

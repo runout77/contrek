@@ -14,6 +14,7 @@
 #include <limits>
 #include <vector>
 #include <list>
+#include <stdexcept>
 #include "Node.h"
 #include "NodeCluster.h"
 
@@ -65,7 +66,7 @@ void Node::precalc_tangs_sequences(NodeCluster& cluster) {
   // --- CLOCKWISE (UP) ---
   for (int upper_pos = this->upper_start; upper_pos <= this->upper_end; upper_pos++) {
     if (cluster.vert_nodes[y + T_UP][upper_pos].class_id == this->class_id) {
-      tangs_sequence.push_back(-(upper_pos + 1));
+      tangs_sequence.push_back(TANG_UP | static_cast<uint32_t>(upper_pos));
     }
   }
 
@@ -78,24 +79,65 @@ void Node::precalc_tangs_sequences(NodeCluster& cluster) {
   this->tangs_count = this->tangs_sequence.size();
 }
 
-Node* Node::my_next_inner(Node *last, int versus) {
-  int virtual_index = (last->y < this->y) ? -(last->abs_x_index + 1) : last->abs_x_index;
-  auto it = std::find(this->tangs_sequence.begin(), this->tangs_sequence.end(), virtual_index);
-  size_t last_node_index = std::distance(this->tangs_sequence.begin(), it);
-  size_t size = this->tangs_sequence.size();
-  if (versus == Node::O) last_node_index = (last_node_index == 0) ? size - 1 : last_node_index - 1;
-  else                   last_node_index = (last_node_index == size - 1) ? 0 : last_node_index + 1;
-  return get_tangent_node_by_virtual_index(this->tangs_sequence[last_node_index]);
+size_t Node::find_tangent_index(const Node* other_node) {
+  uint32_t id = static_cast<uint32_t>(other_node->abs_x_index);
+  if (other_node->y < y) id |= TANG_UP;
+  auto it = std::find_if(tangs_sequence.begin(), tangs_sequence.end(),
+    [id](uint32_t tangent) { return (tangent & TANG_ID) == id; });
+  return static_cast<size_t>(it - tangs_sequence.begin());
 }
 
-Node* Node::my_next_outer(Node *last, int versus) {
-  int virtual_index = (last->y < this->y) ? -(last->abs_x_index + 1) : last->abs_x_index;
-  auto it = std::find(this->tangs_sequence.begin(), this->tangs_sequence.end(), virtual_index);
-  size_t last_node_index = std::distance(this->tangs_sequence.begin(), it);
-  size_t size = this->tangs_sequence.size();
-  if (versus == Node::O) last_node_index = (last_node_index == size - 1) ? 0 : last_node_index + 1;
-  else                   last_node_index = (last_node_index == 0) ? size - 1 : last_node_index - 1;
-  return get_tangent_node_by_virtual_index(this->tangs_sequence[last_node_index]);
+Point Node::exverted_pos(const Node* other_node) const {
+  return {max_x == other_node->min_x ? max_x : min_x, std::max(y, other_node->y)};
+}
+
+bool Node::exverted_with(const Node* other_node) const {
+  return max_x == other_node->min_x || min_x == other_node->max_x;
+}
+
+Node* Node::first_valid_tangent(char versus, bool planar) {
+  int index = (versus == Node::A) ? static_cast<int>(tangs_sequence.size()) - 1 : 0;
+  int step = (versus == Node::A) ? -1 : 1;
+  int size = static_cast<int>(tangs_sequence.size());
+
+  while (index >= 0 && index < size) {
+    Node* node = get_tangent_node_by_virtual_index(tangs_sequence[index]);
+    if (!planar || !exverted_with(node)) {
+      return node;
+    }
+    index += step;
+  }
+  return nullptr;
+}
+
+Node* Node::my_next(Node* last, int versus, int mode, bool planar, bool mark_exverted) {
+  size_t index = find_tangent_index(last);
+  const size_t size = tangs_sequence.size();
+  const bool forward = (mode == OUTER) ? versus == O : versus == A;
+  auto advance = [&]() {
+    index = forward ? (index + 1 == size ? 0 : index + 1)
+                    : (index == 0 ? size - 1 : index - 1);
+  };
+  advance();
+  Node* next = get_tangent_node_by_virtual_index(tangs_sequence[index]);
+  if (!planar) return next;
+
+  for (size_t checked = 0; checked < size; ++checked) {
+    if (!exverted_with(next)) return next;
+    if (tangs_sequence[index] & TANG_EXVERTED) {
+      if (mark_exverted) cluster->exverting_positions.push_back(exverted_pos(next));
+    }
+    if (mark_exverted) {
+      auto& reverse = next->tangs_sequence[next->find_tangent_index(this)];
+      if (!(reverse & TANG_EXVERTED)) {
+        cluster->marked_tangents.push_back(&reverse);
+        reverse |= TANG_EXVERTED;
+      }
+    }
+    advance();
+    next = get_tangent_node_by_virtual_index(tangs_sequence[index]);
+  }
+  throw std::logic_error("No non-diagonal tangent during tracing");
 }
 
 Point Node::coords_entering_to(Node *enter_to, int mode, int tracking) {
@@ -122,12 +164,9 @@ Point Node::coords_entering_to(Node *enter_to, int mode, int tracking) {
   }
 }
 
-Node* Node::get_tangent_node_by_virtual_index(int virtual_index) {
-  if (virtual_index < 0) {
-    return &(this->cluster->vert_nodes[y + T_UP][-(virtual_index + 1)]);
-  } else {
-    return &(this->cluster->vert_nodes[y + T_DOWN][virtual_index]);
-  }
+Node* Node::get_tangent_node_by_virtual_index(uint32_t virtual_index) {
+  return &cluster->vert_nodes[y + ((virtual_index & TANG_UP) ? T_UP : T_DOWN)]
+                            [virtual_index & TANG_INDEX];
 }
 
 void Node::assign_lateral_inner_index(Node* my_prev_node, Node* end_node, int versus) {

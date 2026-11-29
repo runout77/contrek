@@ -42,6 +42,11 @@ struct ShapeLine {
   int start_x, end_x, y;
 };
 
+enum class Topology {
+  COMPLEMENTARY,
+  PLANAR
+};
+
 struct pf_Options {
   int versus = Node::A;
   bool treemap = false;
@@ -54,6 +59,7 @@ struct pf_Options {
   bool unsafe_mode = false;
   bool bounds = false;
   bool multiclass = false;
+  Topology topology = Topology::COMPLEMENTARY;
   bool deterministic = false;
   int processing_height = 0;
   int connectivity_offset = 0;

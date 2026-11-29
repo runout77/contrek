@@ -7,7 +7,7 @@ module Contrek
     class PolygonFinder
       def initialize(bitmap, matcher, test_bitmap = nil, options = {})
         @ori_options = options
-        @options = {versus: :a}.merge(options)
+        @options = {versus: :a, topology: :complementary}.merge(options)
         sanitize_options
         @source_bitmap = bitmap
         @processing_height = (options[:processing_height] || bitmap.h).abs

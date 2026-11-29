@@ -48,4 +48,8 @@ RSpec.describe Contrek::Finder::PolygonFinder, type: :class do
   describe "polygon_finder", connections: true do
     include_examples "connections"
   end
+
+  describe "polygon_finder", planar: true do
+    include_examples "planar"
+  end
 end
