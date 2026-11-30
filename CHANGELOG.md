@@ -184,6 +184,6 @@ All notable changes to this project will be documented in this file.
 ## [1.4.9] - 2026-11-21
 - Support for georeferenced GeoJSON output for EPSG:5070 (NAD83 / Conus Albers).
 
-## [1.5-0] - 2026-11-29
+## [1.5.0] - 2026-11-29
 - Added the `topology` option (`complementary` or `planar`) to control contour tracing at diagonal contacts.
 - Planar topology extracts exverted holes as separate interior rings and is available with 4-connectivity only (tile and stripe merging support is still under development).
