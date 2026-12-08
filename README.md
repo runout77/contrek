@@ -691,7 +691,21 @@ Both modes preserve the original raster surface and integer coordinates.
 
 Planar topology is available with 4-connectivity only. With 8-connectivity, complementary topology is automatically used.
 
-**Note:** Planar topology support for tile and stripe merging is still under development.
+Both topology modes are supported in single-image processing,
+tile and stripe merging, including concurrent and streaming processing.
+
+To enable planar topology:
+
+```ruby
+result = Contrek.contour!(
+  png_file_path: "...",
+  options: {
+    finder: {
+      topology: :planar
+    }
+  }
+)
+```
 
 ### Multiclass polygonization
 

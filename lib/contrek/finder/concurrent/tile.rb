@@ -90,6 +90,7 @@ module Contrek
       end
 
       def assign_raw_polygons!(raw_polylines, treemap = nil)
+        planar = @finder.options[:topology] == :planar
         @shapes = []
         shapes_map = {}
         raw_polylines.each_with_index do |raw_polyline, polyline_index|
@@ -99,7 +100,8 @@ module Contrek
               polygon: raw_polyline[:outer],
               shape: shape,
               bounds: raw_polyline[:bounds],
-              class_id: raw_polyline[:class] || 0
+              class_id: raw_polyline[:class] || 0,
+              exverted_points: (raw_polyline[:exverted_points] if planar)
             )
             shape.inner_polylines = raw_polyline[:inner].map { |raw| InnerPolyline.new(shape: shape, raw_coordinates: raw) }
           end

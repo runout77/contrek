@@ -10,6 +10,7 @@
 #include <vector>
 #include <list>
 #include <iostream>
+#include <utility>
 #include "Cluster.h"
 #include "Shape.h"
 #include "Polyline.h"
@@ -50,6 +51,12 @@ void Cluster::list_to_string(std::vector<Point> list)
 
 Tile* Cluster::merge_tiles() {
   bool treemap = this->finder_->options().treemap;
+  const bool planar = this->finder_->options().topology == Topology::PLANAR;
+  const int versus = this->finder_->versus == -1
+    ? this->finder_->options().versus
+    : this->finder_->versus;
+  const bool positive_outer = (versus == Node::A) == this->finder_->transpose();
+
   double tot_inner = 0;
   double tot_outer = 0;
   CpuTimer timer;
@@ -80,12 +87,20 @@ Tile* Cluster::merge_tiles() {
       if (shape->outer_polyline->any_ancients) {
         Cursor cursor(*this, shape);
         timer.start();
-        Sequence new_outer = cursor.join_outers();
+        auto new_outer = cursor.join_outers(planar, positive_outer);
+        auto outer_coordinates = new_outer->finalize();
         tot_outer += timer.stop();
 
         timer.start();
         std::vector<InnerPolyline*> new_inners = shape->inner_polylines;
-        std::vector<InnerPolyline*> new_inner_polylines = cursor.join_inners(treemap);
+        std::vector<InnerPolyline*> new_inner_polylines = cursor.join_inners(
+          treemap,
+          planar,
+          positive_outer,
+          new_outer->residual_exverted_points());
+        for (auto& coordinates : new_outer->inner_sequences()) {
+          new_inner_polylines.push_back(tile->shapes_pool->acquire_inner_polyline(std::move(coordinates), nullptr));
+        }
         tot_inner += timer.stop();
 
         for (InnerPolyline* inner_polyline : new_inner_polylines) {
@@ -100,7 +115,9 @@ Tile* Cluster::merge_tiles() {
         }
         shape->clear_inner();
 
-        Polyline* polyline = tile->shapes_pool->acquire_polyline(tile, new_outer.to_vector(), shape->outer_polyline->class_id(), std::nullopt);
+        Polyline* polyline = tile->shapes_pool->acquire_polyline(
+          tile, std::move(outer_coordinates), shape->outer_polyline->class_id(),
+          std::nullopt, new_outer->residual_exverted_points());
         Shape* inserting_new_shape = tile->shapes_pool->acquire_shape(polyline, new_inners);
         new_shapes.push_back(inserting_new_shape);
         polyline->shape = inserting_new_shape;

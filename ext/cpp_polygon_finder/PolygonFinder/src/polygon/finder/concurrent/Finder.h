@@ -48,6 +48,7 @@ class Finder : public Poolable {
   int height = 0;
   Tile* whole_tile = nullptr;
   void process_tiles(bool deterministic = false);
+  void inherit_topology(const Options& incoming_options);
 
  public:
   using Poolable::Poolable;

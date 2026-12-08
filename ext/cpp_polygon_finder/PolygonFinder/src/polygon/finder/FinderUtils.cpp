@@ -25,6 +25,8 @@ void FinderUtils::sanitize_options(pf_Options& options, const Options& incoming_
     "named_sequences", options.named_sequences);
   options.bounds = incoming_options.get<bool>("bounds", options.bounds);
   options.multiclass = incoming_options.get<bool>("multiclass", options.multiclass);
+  options.return_exverted_points = incoming_options.get<bool>(
+    "return_exverted_points", options.return_exverted_points);
   const Identifier topology = incoming_options.get<Identifier>(
     "topology", options.topology == Topology::PLANAR ? "planar" : "complementary");
   options.topology = topology == "planar" && options.connectivity_offset == 0

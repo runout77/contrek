@@ -57,7 +57,8 @@ module Contrek
                   treemap: @options[:treemap],
                   connectivity: @options[:connectivity],
                   multiclass: @options[:multiclass],
-                  topology: @options[:topology]
+                  topology: @options[:topology],
+                  return_exverted_points: (true if @options[:topology] == :planar)
                 }.compact,
                 start_x: payload[:tile_start_x],
                 end_x: payload[:tile_end_x]

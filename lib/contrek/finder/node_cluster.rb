@@ -4,12 +4,13 @@ module Contrek
   module Finder
     class NodeCluster
       attr_reader :root_nodes, :sequences, :polygons, :lists, :treemap, :vert_nodes, :options
-      attr_accessor :marked_nodes, :exverting_position
+      attr_accessor :marked_nodes, :exverting_positions
 
       VERSUS_INVERTER = {a: :o, o: :a}
 
-      def initialize(h, options)
+      def initialize(h, finder, options)
         @options = options
+        @finder = finder
         @vert_nodes = Array.new(h) { [] }
         @sequences = []
         @polygons = []
@@ -22,7 +23,7 @@ module Contrek
 
         @exverting_inners = []
         @marked_nodes = []
-        @exverting_position = []
+        @exverting_positions = []
       end
 
       def path_sequences
@@ -47,16 +48,6 @@ module Contrek
       # nominal sequence
       def named_sequence
         @plot_sequence.map(&:name).join
-      end
-
-      # builds node sequences (with space coordinates) array scanning upper and lower element
-      # needs root_nodes ready
-      def build_tangs_sequence
-        @vert_nodes.each do |line|
-          line.each do |node|
-            node.precalc_tangs_sequences(cluster: self)
-          end
-        end
       end
 
       def plot(bitmap)
@@ -122,6 +113,21 @@ module Contrek
             }.compact
 
             @exverting_inners = []
+            if @options[:topology] == :planar &&
+                @options[:return_exverted_points] &&
+                boundary_bounds?(bounds)
+              @polygons.last[:exverted_points] = if next_node.nil?
+                root_node.tangs_sequence.map do |tangent_index|
+                  root_node.exverted_position_at(tangent_index)
+                end
+              else
+                @marked_nodes.uniq.flat_map do |node|
+                  node.last_exverteds.map do |tangent_index|
+                    node.exverted_position_at(tangent_index)
+                  end
+                end.uniq
+              end
+            end
             @marked_nodes.each do |node|
               node.last_exverteds.clear
             end
@@ -135,7 +141,7 @@ module Contrek
               @plot_sequence = []
               @sequence_coords = []
               # mia test
-              first = @inner_plot.find { |x| x.tangs_count <= 2 } || @inner_plot.first
+              first = @inner_plot.find { |x| x.tangs_count <= 2 && x.track != 0 } || @inner_plot.first
               @plot_sequence << first
               @inner_plot.delete(first)
               @root_nodes.delete(first)
@@ -201,6 +207,172 @@ module Contrek
         end
       end
 
+      # contour tracing core logic loop
+      def plot_node(node, start_node, bounds, versus = :a)
+        @root_nodes.delete(node)
+        node.outer_index = start_node.outer_index
+        last_node = @plot_sequence.last
+        next_node = node.my_next(last_node, versus, :outer, @options[:topology] == :planar)
+
+        @plot_sequence << node
+
+        plot = true
+        if next_node.y == last_node.y
+          first_node = node.first_valid_tangent(versus, @options[:topology] == :planar)
+          plot = (first_node == next_node)
+        end
+
+        if plot
+          start_coord = last_node.coords_entering_to(node, versus, Contrek::Finder::Node::OUTER)
+          if @sequence_coords.last != start_coord
+            @sequence_coords << start_coord
+            bounds.expand(**start_coord)
+          end
+
+          final_step = node == start_node && node.track_complete
+          if next_node.y == last_node.y
+            if next_node.y < node.y
+              pt_a, pt_b = node.se_point, node.sw_point
+            else
+              pt_a, pt_b = node.nw_point, node.ne_point
+            end
+            first = (versus == :o) ? pt_a : pt_b
+            second = (versus == :o) ? pt_b : pt_a
+            @sequence_coords << first
+            bounds.expand(**first)
+            unless final_step
+              @sequence_coords << second
+              bounds.expand(**second)
+            end
+          end
+
+          unless final_step
+            end_coord = next_node.coords_entering_to(node, VERSUS_INVERTER[versus], Contrek::Finder::Node::OUTER)
+            @sequence_coords << end_coord
+            bounds.expand(**end_coord)
+          end
+
+          if node != start_node
+            @inner_plot.contains(node) ? @inner_plot.delete(node) : @inner_plot << node
+            if last_node.y == next_node.y
+              @inner_plot.contains(node) ? @inner_plot.delete(node) : @inner_plot << node
+            end
+          end
+        end
+
+        @exverting_positions.each do |position|
+          split_exverted_outer(position)
+        end
+        @exverting_positions.clear
+
+        # exit if root_node
+        return if node == start_node && node.track_complete
+
+        plot_node(next_node, start_node, bounds, versus)
+      end
+
+      # inner way
+      # nodes in @plot_sequence
+      # coordinates in @sequence_coords
+      def plot_inner_node(node, versus, stop_at, start_node, initial_node)
+        node.outer_index = start_node.outer_index
+        @root_nodes.delete(node)
+        @inner_plot.delete(node)
+        last_node = @plot_sequence.last
+        next_node = node.my_next(last_node, versus, :inner, @options[:topology] == :planar)
+
+        @plot_sequence << node
+
+        plot = true
+        if next_node.y == last_node.y
+          first_node = node.first_valid_tangent(VERSUS_INVERTER[versus], @options[:topology] == :planar)
+          plot = (first_node == next_node)
+        end
+
+        if plot
+          node.assign_lateral_inner_index(last_node, stop_at, versus)
+          first_point = last_node.coords_entering_to(node, VERSUS_INVERTER[versus], Contrek::Finder::Node::INNER)
+          @sequence_coords << first_point if @sequence_coords.last != first_point
+          if next_node.y == last_node.y
+            if next_node.y < node.y
+              pt_a, pt_b = node.sw_point, node.se_point
+            else
+              pt_a, pt_b = node.ne_point, node.nw_point
+            end
+            if versus == :o
+              @sequence_coords << pt_a
+              @sequence_coords << pt_b
+            else
+              @sequence_coords << pt_b
+              @sequence_coords << pt_a
+            end
+          end
+          @sequence_coords << next_node.coords_entering_to(node, versus, Contrek::Finder::Node::INNER)
+        end
+
+        @exverting_positions.each do |position|
+          split_exverted_inner(position)
+        end
+        @exverting_positions.clear
+
+        if node.track_uncomplete
+          @inner_new << node
+        else
+          @inner_new.delete(node)
+        end
+        if next_node == stop_at && stop_at.my_next(node, versus, :inner, @options[:topology] == :planar, false) == initial_node
+          next_node.assign_lateral_inner_index(node, stop_at, versus) if plot
+          return node
+        end
+
+        plot_inner_node(next_node, versus, stop_at, start_node, initial_node)
+      end
+
+      def add_node(node, offset)
+        multiclass = options[:multiclass]
+        offset = 1 if options[:topology] == :planar
+        @nodes += 1
+        node.abs_x_index = @vert_nodes[node.y].size
+
+        @vert_nodes[node.y] << node
+        @root_nodes << node
+
+        if node.y > 0
+          # all nodes until up_node.max_x >= node.min_x
+          up_nodes = @vert_nodes[node.y - 1]
+          up_nodes_count = up_nodes.size
+          if up_nodes_count > 0
+            index = 0
+            loop do
+              up_node = up_nodes[index]
+              if ((up_node.max_x - 1) + offset) >= node.min_x
+                if (up_node.min_x - offset) <= (node.max_x - 1)
+                  unless multiclass && node.class_id != up_node.class_id
+                    node.add_intersection(up_node, index)
+                    up_node.add_intersection(node, node.abs_x_index)
+                  end
+                end
+                return if (index += 1) == up_nodes_count
+                loop do
+                  up_node = up_nodes[index]
+                  if (up_node.min_x - offset) <= (node.max_x - 1)
+                    unless multiclass && node.class_id != up_node.class_id
+                      node.add_intersection(up_node, index)
+                      up_node.add_intersection(node, node.abs_x_index)
+                    end
+                  else
+                    return
+                  end
+                  break if (index += 1) == up_nodes_count
+                end
+                return
+              end
+              break if (index += 1) == up_nodes_count
+            end
+          end
+        end
+      end
+
       def test_in_hole_a(node)
         if node.outer_index > 0
           start_left = node.abs_x_index - 1
@@ -257,168 +429,12 @@ module Contrek
         end
       end
 
-      # inner way
-      # nodes in @plot_sequence
-      # coordinates in @sequence_coords
-      def plot_inner_node(node, versus, stop_at, start_node, initial_node)
-        node.outer_index = start_node.outer_index
-        @root_nodes.delete(node)
-        @inner_plot.delete(node)
-        last_node = @plot_sequence.last
-        next_node = node.my_next(last_node, versus, :inner, @options[:topology] == :planar)
-
-        @plot_sequence << node
-
-        plot = true
-        if next_node.y == last_node.y
-          first_node = node.first_valid_tangent(VERSUS_INVERTER[versus], @options[:topology] == :planar)
-          plot = (first_node == next_node)
-        end
-
-        if plot
-          node.assign_lateral_inner_index(last_node, stop_at, versus)
-          first_point = last_node.coords_entering_to(node, VERSUS_INVERTER[versus], Contrek::Finder::Node::INNER)
-          @sequence_coords << first_point if @sequence_coords.last != first_point
-          if next_node.y == last_node.y
-            if next_node.y < node.y
-              pt_a, pt_b = node.sw_point, node.se_point
-            else
-              pt_a, pt_b = node.ne_point, node.nw_point
-            end
-            if versus == :o
-              @sequence_coords << pt_a
-              @sequence_coords << pt_b
-            else
-              @sequence_coords << pt_b
-              @sequence_coords << pt_a
-            end
-          end
-          @sequence_coords << next_node.coords_entering_to(node, versus, Contrek::Finder::Node::INNER)
-        end
-
-        @exverting_position.each do |position|
-          split_exverted_inner(position)
-        end
-        @exverting_position.clear
-
-        if node.track_uncomplete
-          @inner_new << node
-        else
-          @inner_new.delete(node)
-        end
-        if next_node == stop_at && stop_at.my_next(node, versus, :inner, @options[:topology] == :planar, false) == initial_node
-          next_node.assign_lateral_inner_index(node, stop_at, versus) if plot
-          return node
-        end
-
-        plot_inner_node(next_node, versus, stop_at, start_node, initial_node)
-      end
-
-      # contour tracing core logic loop
-      def plot_node(node, start_node, bounds, versus = :a)
-        @root_nodes.delete(node)
-        node.outer_index = start_node.outer_index
-        last_node = @plot_sequence.last
-        next_node = node.my_next(last_node, versus, :outer, @options[:topology] == :planar)
-
-        @plot_sequence << node
-
-        plot = true
-        if next_node.y == last_node.y
-          first_node = node.first_valid_tangent(versus, @options[:topology] == :planar)
-          plot = (first_node == next_node)
-        end
-
-        if plot
-          start_coord = last_node.coords_entering_to(node, versus, Contrek::Finder::Node::OUTER)
-          if @sequence_coords.last != start_coord
-            @sequence_coords << start_coord
-            bounds.expand(**start_coord)
-          end
-
-          final_step = node == start_node && node.track_complete
-          if next_node.y == last_node.y
-            if next_node.y < node.y
-              pt_a, pt_b = node.se_point, node.sw_point
-            else
-              pt_a, pt_b = node.nw_point, node.ne_point
-            end
-            first = (versus == :o) ? pt_a : pt_b
-            second = (versus == :o) ? pt_b : pt_a
-            @sequence_coords << first
-            bounds.expand(**first)
-            unless final_step
-              @sequence_coords << second
-              bounds.expand(**second)
-            end
-          end
-
-          unless final_step
-            end_coord = next_node.coords_entering_to(node, VERSUS_INVERTER[versus], Contrek::Finder::Node::OUTER)
-            @sequence_coords << end_coord
-            bounds.expand(**end_coord)
-          end
-
-          if node != start_node
-            @inner_plot.contains(node) ? @inner_plot.delete(node) : @inner_plot << node
-            if last_node.y == next_node.y
-              @inner_plot.contains(node) ? @inner_plot.delete(node) : @inner_plot << node
-            end
-          end
-        end
-
-        @exverting_position.each do |position|
-          split_exverted_outer(position)
-        end
-        @exverting_position.clear
-
-        # exit if root_node
-        return if node == start_node && node.track_complete
-
-        plot_node(next_node, start_node, bounds, versus)
-      end
-
-      def add_node(node, offset)
-        multiclass = options[:multiclass]
-        offset = 1 if options[:topology] == :planar
-        @nodes += 1
-        node.abs_x_index = @vert_nodes[node.y].size
-
-        @vert_nodes[node.y] << node
-        @root_nodes << node
-
-        if node.y > 0
-          # all nodes until up_node.max_x >= node.min_x
-          up_nodes = @vert_nodes[node.y - 1]
-          up_nodes_count = up_nodes.size
-          if up_nodes_count > 0
-            index = 0
-            loop do
-              up_node = up_nodes[index]
-              if ((up_node.max_x - 1) + offset) >= node.min_x
-                if (up_node.min_x - offset) <= (node.max_x - 1)
-                  unless multiclass && node.class_id != up_node.class_id
-                    node.add_intersection(up_node, index)
-                    up_node.add_intersection(node, node.abs_x_index)
-                  end
-                end
-                return if (index += 1) == up_nodes_count
-                loop do
-                  up_node = up_nodes[index]
-                  if (up_node.min_x - offset) <= (node.max_x - 1)
-                    unless multiclass && node.class_id != up_node.class_id
-                      node.add_intersection(up_node, index)
-                      up_node.add_intersection(node, node.abs_x_index)
-                    end
-                  else
-                    return
-                  end
-                  break if (index += 1) == up_nodes_count
-                end
-                return
-              end
-              break if (index += 1) == up_nodes_count
-            end
+      # builds node sequences (with space coordinates) array scanning upper and lower element
+      # needs root_nodes ready
+      def build_tangs_sequence
+        @vert_nodes.each do |line|
+          line.each do |node|
+            node.precalc_tangs_sequences(cluster: self)
           end
         end
       end
@@ -431,10 +447,19 @@ module Contrek
         @exverting_inners << new_inner
       end
 
-      def split_exverted_inner(position, start_pos = @sequence_coords.index(position),
+      def split_exverted_inner(position,
+        start_pos = @sequence_coords.index(position),
         end_pos = @sequence_coords.rindex(position))
         new_inner = @sequence_coords.slice!(start_pos + 1..end_pos)
         @polygons.last[:inner] << new_inner
+      end
+
+      def boundary_bounds?(bounds)
+        if @finder.transpose?
+          bounds.min_y == 0 || bounds.max_y == @vert_nodes.size
+        else
+          bounds.min_x == @finder.start_x || bounds.max_x == @finder.end_x
+        end
       end
     end
   end

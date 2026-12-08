@@ -19,8 +19,11 @@ Shape* ShapePool::acquire_shape(Polyline* outer_polyline, const std::vector<Inne
   return shape;
 }
 
-Polyline* ShapePool::acquire_polyline(Tile* tile, std::vector<Point> polygon, unsigned int class_id, const std::optional<RectBounds>& bounds = std::nullopt) {
-  return this->polylines.acquire(this, tile, std::move(polygon), bounds, class_id);
+Polyline* ShapePool::acquire_polyline(
+          Tile* tile, std::vector<Point> polygon,
+          unsigned int class_id, const std::optional<RectBounds>& bounds = std::nullopt,
+          const std::optional<std::vector<Point>>& exverted_points) {
+  return this->polylines.acquire(this, tile, std::move(polygon), bounds, class_id, exverted_points);
 }
 
 InnerPolyline* ShapePool::acquire_inner_polyline(std::vector<Point> coords, Shape* shape) {

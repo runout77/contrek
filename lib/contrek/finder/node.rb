@@ -104,11 +104,12 @@ module Contrek
 
         if mode == :outer && planar
           while exverted_with?(mynext)
-            if last_exverteds.include?(@tangs_sequence[last_node_index])
-              @cluster.exverting_position << exverted_pos(mynext)
+            if last_exverteds.delete(@tangs_sequence[last_node_index])
+              @cluster.exverting_positions << exverted_pos(mynext)
+            else
+              mynext.last_exverteds << ((y < mynext.y) ? -(abs_x_index + 1) : abs_x_index)
+              @cluster.marked_nodes << mynext
             end
-            mynext.last_exverteds << ((y < mynext.y) ? -(abs_x_index + 1) : abs_x_index)
-            @cluster.marked_nodes << mynext
             last_node_index = if versus == :o
               (last_node_index + 1) % tangs_sequence.size
             else
@@ -122,7 +123,7 @@ module Contrek
           while exverted_with?(mynext)
             if mark_exverted
               if last_exverteds.include?(@tangs_sequence[last_node_index])
-                @cluster.exverting_position << exverted_pos(mynext)
+                @cluster.exverting_positions << exverted_pos(mynext)
               end
               mynext.last_exverteds << ((y < mynext.y) ? -(abs_x_index + 1) : abs_x_index)
               @cluster.marked_nodes << mynext

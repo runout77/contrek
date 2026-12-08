@@ -293,5 +293,34 @@ RSpec.shared_examples "simples" do
         ).process_info
       }.to raise_error(ArgumentError, "Option processing_height must be less or equal than image height!")
     end
+
+    it "fixes scanline inner issue" do
+      chunk =
+        "111111111111111111                " \
+        "2222222222   33333                " \
+        "4444444444   55555                " \
+        "6666666666      77                " \
+        "888888888888888 999999999999999999" \
+        "00  AAA    BBBBBBBB   CCCCCCCC  DD" \
+        "EEEEEEE                     FFFFFF" \
+        "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG"
+
+      options = {named_sequences: true, named_sequence: true, compress: {uniq: true, linear: true}}
+      result = @polygon_finder_class.new(
+        @bitmap_class.new(chunk, 34),
+        @matcher,
+        nil,
+        options
+      ).process_info
+      expect(result.points).to match_expected_json
+
+      result = @polygon_finder_class.new(
+        @bitmap_class.new(chunk, 34),
+        @matcher,
+        nil,
+        options.merge({versus: :o})
+      ).process_info
+      expect(result.points).to match_expected_json(store_data: true, addons: [:o])
+    end
   end
 end

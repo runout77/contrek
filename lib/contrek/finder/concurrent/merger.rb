@@ -32,6 +32,13 @@ module Contrek
         raise ArgumentError, "All results must have the same height" if @height != result.metadata[:height] && safe?
         @options[:versus] ||= result.metadata[:versus]
         raise ArgumentError, "All results must have the same versus option" if @options[:versus] != result.metadata[:versus] && safe?
+
+        @options[:topology] ||= result.metadata.dig(:options, :topology) || :complementary
+        if @options[:topology] == :planar &&
+            !result.metadata.dig(:options, :return_exverted_points)
+          raise ArgumentError, "Planar merging requires return_exverted_points: true"
+        end
+
         if safe? && result.metadata[:options]&.key?(:compress)
           if (result.metadata[:options][:compress].keys - [:uniq, :linear]).any?
             raise ArgumentError, "Result with not supported postprocessing compression mode"
@@ -70,6 +77,9 @@ module Contrek
           polygon[:outer].each { |p| p[:x] += offset }
           polygon[:inner].each do |sequence|
             sequence.each { |p| p[:x] += offset }
+          end
+          polygon[:exverted_points]&.each do |p|
+            p[:x] += offset
           end
           if polygon.key?(:bounds)
             polygon[:bounds][:min_x] += offset

@@ -17,10 +17,13 @@
 #include "Tile.h"
 #include "Shape.h"
 
-Polyline::Polyline(ShapePool* shape_pool, Tile* tile, std::vector<Point> polygon, const std::optional<RectBounds>& bounds, unsigned int class_id)
+Polyline::Polyline(ShapePool* shape_pool, Tile* tile,
+                   std::vector<Point> polygon, const std::optional<RectBounds>& bounds,
+                   unsigned int class_id, const std::optional<std::vector<Point>>& exverted_points)
 : tile(tile),
   shape_pool(shape_pool),
   raw_(std::move(polygon)),
+  exverted_points_(exverted_points),
   class_id_(class_id)
 { if (bounds.has_value()) {
     min_x =  bounds->min_x;

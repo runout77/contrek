@@ -19,10 +19,12 @@ module Contrek
       # Given the initial polyline, draw its outer boundary, possibly extending into
       # adjacent polylines, and then connect them. At the end, @shapes_sequence
       # contains the merged polylines. Returns a new resulting polyline.
-      def join_outers!
+      def join_outers!(planar = false, positive_outer = nil)
         seq_log = []
 
-        outer_joined_polyline = Sequence.new
+        outer_joined_polyline = planar ? SequenceExverting.new(positive_outer) : Sequence.new
+        outer_joined_polyline.inject_exverted_points!(@outer_polyline.exverted_points)
+
         traverse_outer(@outer_polyline.parts.first,
           seq_log,
           @shapes_sequence,
@@ -40,7 +42,8 @@ module Contrek
         outer_joined_polyline
       end
 
-      def join_inners!(treemap)
+      def join_inners!(treemap, planar = false, positive_outer = nil, exverted_points = nil)
+        exverted_points = (exverted_points || []).dup if planar
         return_inner_polylines = []
         shape_index = 0
 
@@ -51,12 +54,14 @@ module Contrek
             if part.innerable?
               all_parts = []
               tracked_end_points = []
-              traverse_inner(part, all_parts, tracked_end_points)
-              retme_sequence = Sequence.new
+              traverse_inner(part, all_parts, tracked_end_points, exverted_points)
+              retme_sequence = planar ? SequenceExverting.new(positive_outer) : Sequence.new
+              retme_sequence.inject_exverted_points!(exverted_points)
               all_parts.each do |part|
                 part.touch!
                 retme_sequence.append(part)
               end
+              return_inner_polylines.concat(retme_sequence.inner_sequences) if planar
               inner_polyline = InnerPolyline.new(sequence: retme_sequence)
               return_inner_polylines << inner_polyline
               mark_children(tracked_end_points, polyline, inner_polyline) if treemap
@@ -99,6 +104,7 @@ module Contrek
                 if all_parts[-2] != part
                   if !shapes_sequence.include?(part.polyline.shape)
                     shapes_sequence << part.polyline.shape
+                    outer_joined_polyline.inject_exverted_points!(part.polyline.exverted_points)
                   end
                   part.next_position(new_position)
                   act_part = part
@@ -117,7 +123,7 @@ module Contrek
       end
 
       # rubocop:disable Lint/NonLocalExitFromIterator
-      def traverse_inner(act_part, all_parts, tracked_end_points)
+      def traverse_inner(act_part, all_parts, tracked_end_points, exverted_points = nil)
         return if act_part == all_parts.first
 
         if act_part.innerable?
@@ -136,6 +142,9 @@ module Contrek
                   tracked_end_points << act_part.head.end_point
                   shape = dest_part.polyline.shape
                   if !dest_part.polyline.on?(Polyline::TRACKED_OUTER)
+                    if exverted_points && dest_part.polyline.exverted_points
+                      exverted_points.concat(dest_part.polyline.exverted_points)
+                    end
                     @shapes_sequence << shape
                     @orphan_inners += shape.inner_polylines
                     shape.clear_inner!
@@ -143,7 +152,7 @@ module Contrek
                   dest_part.polyline.turn_on(Polyline::TRACKED_OUTER)
                   if !dest_part.touched
                     dest_part.touch!
-                    traverse_inner(dest_part.circular_next, all_parts, tracked_end_points)
+                    traverse_inner(dest_part.circular_next, all_parts, tracked_end_points, exverted_points)
                     return
                   end
                 end
@@ -152,7 +161,7 @@ module Contrek
             end
           end
         elsif act_part.next
-          traverse_inner(act_part.next, all_parts, tracked_end_points)
+          traverse_inner(act_part.next, all_parts, tracked_end_points, exverted_points)
         end
       end
       # rubocop:enable Lint/NonLocalExitFromIterator

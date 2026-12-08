@@ -25,6 +25,7 @@ module Contrek
       # reassigned unchanged to the new shape.
       def merge_tiles!
         treemap = @finder.options[:treemap]
+        planar = @finder.options[:topology] == :planar
         tot_inner = 0
         tot_outer = 0
 
@@ -50,14 +51,19 @@ module Contrek
               cursor = Cursor.new(cluster: self, shape: shape)
 
               new_outer = nil
+              positive_outer = (@finder.options[:versus] == :a) == @finder.transpose?
               tot_outer += Benchmark.measure do
-                new_outer = cursor.join_outers!
+                new_outer = cursor.join_outers!(planar, positive_outer)
               end.real
-
+              outer_coordinates = new_outer.finalize!
               new_inners = shape.inner_polylines
               new_inner_polylines = []
               tot_inner += Benchmark.measure do
-                new_inner_polylines = cursor.join_inners!(treemap)
+                new_inner_polylines = cursor.join_inners!(
+                  treemap, planar,
+                  positive_outer,
+                  new_outer.residual_exverted_points
+                ) + new_outer.inner_sequences
                 new_inners += new_inner_polylines
                 if treemap
                   new_inner_polylines.each do |inner_polyline|
@@ -69,7 +75,12 @@ module Contrek
               end.real
               shape.clear_inner!
 
-              polyline = Polyline.new(tile: tile, polygon: new_outer.to_a, class_id: shape.outer_polyline.class_id)
+              polyline = Polyline.new(
+                tile: tile,
+                polygon: outer_coordinates,
+                class_id: shape.outer_polyline.class_id,
+                exverted_points: new_outer.residual_exverted_points
+              )
               inserting_new_shape = Shape.init_by(polyline, new_inners)
               new_shapes << inserting_new_shape
               polyline.shape = inserting_new_shape

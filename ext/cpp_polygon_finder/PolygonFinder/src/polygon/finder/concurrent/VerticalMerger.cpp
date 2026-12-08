@@ -44,6 +44,11 @@ void VerticalMerger::transpose(ProcessResult& result) {
         std::swap(p.x, p.y);
       }
     }
+    if (polygon.exverted_points.has_value()) {
+      for (Point& p : *polygon.exverted_points) {
+        std::swap(p.x, p.y);
+      }
+    }
     std::swap(polygon.bounds.min_x, polygon.bounds.min_y);
     std::swap(polygon.bounds.max_x, polygon.bounds.max_y);
   }

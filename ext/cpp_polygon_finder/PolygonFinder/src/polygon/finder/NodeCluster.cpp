@@ -26,14 +26,14 @@
 #include "../reducers/DouglasPeuckerReducer.h"
 #include "../reducers/VisvalingamReducer.h"
 
-NodeCluster::NodeCluster(int h, int w, pf_Options *options) {
+NodeCluster::NodeCluster(int h, int w, pf_Options *options, PolygonFinder* finder) {
   versus_inverter[Node::O] = Node::A;
   versus_inverter[Node::A] = Node::O;
   this->options = options;
   this->height = h;
   this->width = w;
   this->nodes = 0;
-
+  this->finder = finder;
   this->vert_nodes.resize(h);
   this->root_nodes = this->lists.add_list();
   this->inner_plot = this->lists.add_list();
@@ -77,45 +77,6 @@ void NodeCluster::compress_coords(std::list<Polygon>& polygons, pf_Options optio
         compress_sequence(inner_seq);
     }
   }
-}
-
-void NodeCluster::build_tangs_sequence() {
-  for (int y = 0; y < static_cast<int>(vert_nodes.size()); y++) {
-    for (Node& node : vert_nodes[y]) {
-      node.precalc_tangs_sequences(*this);
-    }
-  }
-}
-
-Node* NodeCluster::add_node(int min_x, int max_x, int y, char name, int offset, unsigned int class_id) {
-  if (options->topology == Topology::PLANAR) offset = 1;
-  vert_nodes[y].emplace_back(min_x, max_x, y, this, name, class_id);
-
-  Node& node = vert_nodes[y].back();
-  node.abs_x_index = vert_nodes[y].size() - 1;
-  this->nodes++;
-
-  root_nodes->push_back(&node);
-
-  if (y > 0) {
-    std::deque<Node>& up_nodes = vert_nodes[y - 1];
-    if (!up_nodes.empty()) {
-      auto it = std::lower_bound(up_nodes.begin(), up_nodes.end(), node.min_x,
-        [&](const Node& a, int val) {
-          return ((a.max_x - 1 + offset) < val);
-        });
-
-      while (it != up_nodes.end()) {
-        if ((it->min_x - offset) > (node.max_x - 1)) break;
-        if (!this->options->multiclass || node.class_id == it->class_id) {
-          node.add_intersection(*it, it->abs_x_index);
-          it->add_intersection(node, node.abs_x_index);
-        }
-        ++it;
-      }
-    }
-  }
-  return &node;
 }
 
 void NodeCluster::plot(int versus) {
@@ -171,7 +132,12 @@ void NodeCluster::plot(int versus) {
       }
 
       if (poly.outer.size() > 0)
-      { clear_exverted_marks();
+      { if (options->topology == Topology::PLANAR &&
+            options->return_exverted_points &&
+            boundary_bounds(poly.bounds)) {
+          collect_exverted_points(poly, root_node, next_node);
+        }
+        clear_exverted_marks();
         this->polygons.push_back(std::move(poly));
         this->sequences.push_back(std::move(this->plot_sequence));
 
@@ -184,8 +150,9 @@ void NodeCluster::plot(int versus) {
 
           Listable *act = inner_plot->first();
           do
-          { if ((reinterpret_cast<Node*>(act))->tangs_count <= 2)
-            { first = reinterpret_cast<Node*>(act);
+          { auto act_node = (reinterpret_cast<Node*>(act));
+            if (act_node->tangs_count <= 2 && act_node->track != 0)
+            { first = act_node;
               break;
             }
           }while((act = act->data_pointer[inner_plot->get_id()].next) != nullptr);
@@ -218,7 +185,7 @@ void NodeCluster::plot(int versus) {
             if (first->exverted_with(next_node)) {
               auto& reverse = next_node->tangs_sequence[next_node->find_tangent_index(first)];
               if (!(reverse & Node::TANG_EXVERTED)) {
-                marked_tangents.push_back(&reverse);
+                marked_tangents.emplace_back(next_node, &reverse);
                 reverse |= Node::TANG_EXVERTED;
               }
               next_node = first->my_next(next_node, inner_v, Node::INNER, true, true);
@@ -259,116 +226,6 @@ void NodeCluster::plot(int versus) {
       }
       index_order++;
   }
-}
-
-std::pair<int, int> NodeCluster::test_in_hole_a(Node* node)
-{ if (node->outer_index > 0)
-  { int start_left = node->abs_x_index - 1;
-    auto& row = this->vert_nodes[node->y];
-    int row_size = static_cast<int>(row.size());
-    if (start_left < 0 && row_size > 0) {
-      start_left = row_size - 1;
-    }
-    do {
-      Node* prev = &this->vert_nodes[node->y][start_left];
-      int cindex = prev->outer_index;
-      if ((cindex < node->outer_index) && (prev->track & Node::IMAX))
-      { unsigned int start_right = node->abs_x_index;
-        unsigned int line_size = this->vert_nodes[node->y].size();
-        while (++start_right != line_size)
-        { Node* tnext = &this->vert_nodes[node->y][start_right];
-          if (tnext->outer_index == cindex) {
-            if (tnext->track & Node::IMIN) return {cindex, prev->inner_right_index == -1 ? prev->inner_left_index : prev->inner_right_index};
-            else                           return {-1, -1};
-          }
-        }
-      }
-    } while (--start_left >= 0);
-  }
-  return {-1, -1};
-}
-
-std::pair<int, int> NodeCluster::test_in_hole_o(Node* node)
-{ auto& line = this->vert_nodes[node->y];
-  const unsigned int line_size = line.size();
-  if (node->outer_index == 0 || &line.back() == node) return {-1, -1};
-  unsigned int start_left = node->abs_x_index + 1;
-  do {
-    Node* prev = &line[start_left];
-    int cindex = prev->outer_index;
-    if (cindex < node->outer_index && (prev->track & Node::IMIN))
-    { int start_right = node->abs_x_index;
-      while (--start_right >= 0) {
-        Node* tnext = &line[start_right];
-        if (tnext->outer_index == cindex) {
-          if (tnext->track & Node::IMAX) return {cindex, prev->inner_left_index == -1 ? prev->inner_right_index : prev->inner_left_index};
-          else                           return {-1, -1};
-        }
-      }
-    }
-  } while (++start_left != line_size);
-  return {-1, -1};
-}
-
-Node* NodeCluster::plot_inner_node(std::vector<Point>& sequence_coords, Node *node, int versus, Node *stop_at, Node *start_node, Node *initial_node) {
-  Node *current_node = node;
-
-  while (current_node != nullptr) {
-    current_node->outer_index = start_node->outer_index;
-    root_nodes->remove(current_node);
-    inner_plot->remove(current_node);
-
-    Node *last_node = plot_sequence.back();
-    Node *next_node = current_node->my_next(last_node, versus, Node::INNER, options->topology == Topology::PLANAR);
-    plot_sequence.push_back(current_node);
-
-    bool plot = true;
-    if (next_node->y == last_node->y) {
-      Node* n = current_node->first_valid_tangent(versus_inverter[versus], options->topology == Topology::PLANAR);
-      plot = (n == next_node);
-    }
-    if (plot) {
-      current_node->assign_lateral_inner_index(last_node, stop_at, versus);
-      Point first_point = last_node->coords_entering_to(current_node, versus_inverter[versus], Node::INNER);
-      if (sequence_coords.back() != first_point) {
-        sequence_coords.push_back(first_point);
-      }
-      if (next_node->y == last_node->y) {
-        Point pt_a, pt_b;
-        if (next_node->y < current_node->y) {
-          pt_a = current_node->sw_point();
-          pt_b = current_node->se_point();
-        } else {
-          pt_a = current_node->ne_point();
-          pt_b = current_node->nw_point();
-        }
-        if (versus == Node::O) {
-          sequence_coords.push_back(pt_a);
-          sequence_coords.push_back(pt_b);
-        } else {
-          sequence_coords.push_back(pt_b);
-          sequence_coords.push_back(pt_a);
-        }
-      }
-      sequence_coords.push_back(next_node->coords_entering_to(current_node, versus, Node::INNER));
-    }
-
-    extract_exverted_rings(sequence_coords, polygons.back().inner);
-
-    if (current_node->track_uncomplete()) {
-      this->inner_new->push_back(current_node);
-    } else {
-      inner_new->remove(current_node);
-    }
-    if (next_node == stop_at && stop_at->my_next(current_node, versus, Node::INNER, options->topology == Topology::PLANAR, false) == initial_node) {
-      if (plot) {
-        next_node->assign_lateral_inner_index(current_node, stop_at, versus);
-      }
-      break;
-    }
-    current_node = next_node;
-  }
-  return current_node;
 }
 
 void NodeCluster::plot_node(std::vector<Point>& sequence_coords, Node *node, Node *start_node, int versus, RectBounds& bounds, std::list<std::vector<Point>>& inners) {
@@ -436,8 +293,159 @@ void NodeCluster::plot_node(std::vector<Point>& sequence_coords, Node *node, Nod
   }
 }
 
+Node* NodeCluster::plot_inner_node(std::vector<Point>& sequence_coords, Node *node, int versus, Node *stop_at, Node *start_node, Node *initial_node) {
+  Node *current_node = node;
+
+  while (current_node != nullptr) {
+    current_node->outer_index = start_node->outer_index;
+    root_nodes->remove(current_node);
+    inner_plot->remove(current_node);
+
+    Node *last_node = plot_sequence.back();
+    Node *next_node = current_node->my_next(last_node, versus, Node::INNER, options->topology == Topology::PLANAR);
+    plot_sequence.push_back(current_node);
+
+    bool plot = true;
+    if (next_node->y == last_node->y) {
+      Node* n = current_node->first_valid_tangent(versus_inverter[versus], options->topology == Topology::PLANAR);
+      plot = (n == next_node);
+    }
+    if (plot) {
+      current_node->assign_lateral_inner_index(last_node, stop_at, versus);
+      Point first_point = last_node->coords_entering_to(current_node, versus_inverter[versus], Node::INNER);
+      if (sequence_coords.back() != first_point) {
+        sequence_coords.push_back(first_point);
+      }
+      if (next_node->y == last_node->y) {
+        Point pt_a, pt_b;
+        if (next_node->y < current_node->y) {
+          pt_a = current_node->sw_point();
+          pt_b = current_node->se_point();
+        } else {
+          pt_a = current_node->ne_point();
+          pt_b = current_node->nw_point();
+        }
+        if (versus == Node::O) {
+          sequence_coords.push_back(pt_a);
+          sequence_coords.push_back(pt_b);
+        } else {
+          sequence_coords.push_back(pt_b);
+          sequence_coords.push_back(pt_a);
+        }
+      }
+      sequence_coords.push_back(next_node->coords_entering_to(current_node, versus, Node::INNER));
+    }
+
+    extract_exverted_rings(sequence_coords, polygons.back().inner);
+
+    if (current_node->track_uncomplete()) {
+      this->inner_new->push_back(current_node);
+    } else {
+      inner_new->remove(current_node);
+    }
+    if (next_node == stop_at && stop_at->my_next(current_node, versus, Node::INNER, options->topology == Topology::PLANAR, false) == initial_node) {
+      if (plot) {
+        next_node->assign_lateral_inner_index(current_node, stop_at, versus);
+      }
+      break;
+    }
+    current_node = next_node;
+  }
+  return current_node;
+}
+
+Node* NodeCluster::add_node(int min_x, int max_x, int y, char name, int offset, unsigned int class_id) {
+  if (options->topology == Topology::PLANAR) offset = 1;
+  vert_nodes[y].emplace_back(min_x, max_x, y, this, name, class_id);
+
+  Node& node = vert_nodes[y].back();
+  node.abs_x_index = vert_nodes[y].size() - 1;
+  this->nodes++;
+
+  root_nodes->push_back(&node);
+
+  if (y > 0) {
+    std::deque<Node>& up_nodes = vert_nodes[y - 1];
+    if (!up_nodes.empty()) {
+      auto it = std::lower_bound(up_nodes.begin(), up_nodes.end(), node.min_x,
+        [&](const Node& a, int val) {
+          return ((a.max_x - 1 + offset) < val);
+        });
+
+      while (it != up_nodes.end()) {
+        if ((it->min_x - offset) > (node.max_x - 1)) break;
+        if (!this->options->multiclass || node.class_id == it->class_id) {
+          node.add_intersection(*it, it->abs_x_index);
+          it->add_intersection(node, node.abs_x_index);
+        }
+        ++it;
+      }
+    }
+  }
+  return &node;
+}
+
+std::pair<int, int> NodeCluster::test_in_hole_a(Node* node)
+{ if (node->outer_index > 0)
+  { int start_left = node->abs_x_index - 1;
+    auto& row = this->vert_nodes[node->y];
+    int row_size = static_cast<int>(row.size());
+    if (start_left < 0 && row_size > 0) {
+      start_left = row_size - 1;
+    }
+    do {
+      Node* prev = &this->vert_nodes[node->y][start_left];
+      int cindex = prev->outer_index;
+      if ((cindex < node->outer_index) && (prev->track & Node::IMAX))
+      { unsigned int start_right = node->abs_x_index;
+        unsigned int line_size = this->vert_nodes[node->y].size();
+        while (++start_right != line_size)
+        { Node* tnext = &this->vert_nodes[node->y][start_right];
+          if (tnext->outer_index == cindex) {
+            if (tnext->track & Node::IMIN) return {cindex, prev->inner_right_index == -1 ? prev->inner_left_index : prev->inner_right_index};
+            else                           return {-1, -1};
+          }
+        }
+      }
+    } while (--start_left >= 0);
+  }
+  return {-1, -1};
+}
+
+std::pair<int, int> NodeCluster::test_in_hole_o(Node* node)
+{ auto& line = this->vert_nodes[node->y];
+  const unsigned int line_size = line.size();
+  if (node->outer_index == 0 || &line.back() == node) return {-1, -1};
+  unsigned int start_left = node->abs_x_index + 1;
+  do {
+    Node* prev = &line[start_left];
+    int cindex = prev->outer_index;
+    if (cindex < node->outer_index && (prev->track & Node::IMIN))
+    { int start_right = node->abs_x_index;
+      while (--start_right >= 0) {
+        Node* tnext = &line[start_right];
+        if (tnext->outer_index == cindex) {
+          if (tnext->track & Node::IMAX) return {cindex, prev->inner_left_index == -1 ? prev->inner_right_index : prev->inner_left_index};
+          else                           return {-1, -1};
+        }
+      }
+    }
+  } while (++start_left != line_size);
+  return {-1, -1};
+}
+
+void NodeCluster::build_tangs_sequence() {
+  for (int y = 0; y < static_cast<int>(vert_nodes.size()); y++) {
+    for (Node& node : vert_nodes[y]) {
+      node.precalc_tangs_sequences(*this);
+    }
+  }
+}
+
 void NodeCluster::clear_exverted_marks() {
-  for (auto* tangent : marked_tangents) *tangent &= ~Node::TANG_EXVERTED;
+  for (const auto& entry : marked_tangents) {
+    *entry.second &= ~Node::TANG_EXVERTED;
+  }
   marked_tangents.clear();
 }
 
@@ -449,4 +457,35 @@ void NodeCluster::extract_exverted_rings(std::vector<Point>& sequence_coords, st
     sequence_coords.erase(std::next(first), last.base());
   }
   exverting_positions.clear();
+}
+
+void NodeCluster::collect_exverted_points(Polygon& poly, Node* root_node, Node* next_node) {
+  auto& points = poly.exverted_points.emplace();
+  auto add_point = [&](const Point& point) {
+    if (std::find(points.begin(), points.end(), point) == points.end()) {
+      points.push_back(point);
+    }
+  };
+
+  if (next_node == nullptr) {
+    for (uint32_t tangent : root_node->tangs_sequence) {
+      Node* other = root_node->get_tangent_node_by_virtual_index(tangent);
+      add_point(root_node->exverted_pos(other));
+    }
+  } else {
+    for (const auto& entry : marked_tangents) {
+      Node* node = entry.first;
+      uint32_t tangent = *entry.second;
+      if (!(tangent & Node::TANG_EXVERTED)) continue;
+      Node* other = node->get_tangent_node_by_virtual_index(tangent);
+      add_point(node->exverted_pos(other));
+    }
+  }
+}
+
+bool NodeCluster::boundary_bounds(const RectBounds& bounds) const {
+  if (finder->transpose()) {
+    return bounds.min_y == 0 || bounds.max_y == get_height();
+  }
+  return bounds.min_x == finder->get_start_x() || bounds.max_x == finder->get_end_x();
 }

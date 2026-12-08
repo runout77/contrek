@@ -59,15 +59,14 @@ struct pf_Options {
   bool unsafe_mode = false;
   bool bounds = false;
   bool multiclass = false;
+  bool return_exverted_points = false;
   Topology topology = Topology::COMPLEMENTARY;
   bool deterministic = false;
   int processing_height = 0;
   int connectivity_offset = 0;
   float compress_visvalingam_tolerance = 10.0;
   int number_of_tiles = 1;
-  std::string get_alpha_versus() {
-    return(versus == Node::A ? "a" : "o");
-  }
+  std::string get_alpha_versus() const { return(versus == Node::A ? "a" : "o"); }
   bool any_compression() const {
     return(compress_linear || compress_uniq || compress_raster || compress_douglas_peucker || compress_visvalingam);
   }
@@ -98,6 +97,13 @@ struct ProcessResult {
       for (const auto& seq : polygon.inner) {
         std::cout << "inner=";
         for (const Point& p : seq) std::cout << p.toString();
+        std::cout << std::endl;
+      }
+      if (polygon.exverted_points.has_value()) {
+        std::cout << "exverted_points=";
+        for (const Point& p : *polygon.exverted_points) {
+          std::cout << p.toString();
+        }
         std::cout << std::endl;
       }
       std::cout << polygon.bounds.to_string() << std::endl;
@@ -178,6 +184,7 @@ class PolygonFinder {
   int start_x;
   int end_x;
   int processing_height;
+  bool transpose_;
   Options incoming_options_;
 
  private:
@@ -358,9 +365,13 @@ class PolygonFinder {
                 Bitmap *test_bitmap,
                 const Options& options,
                 int start_x = 0,
-                int end_x = -1);
+                int end_x = -1,
+                bool transpose = false);
   ProcessResult* process_info();
   std::list<ShapeLine*> *get_shapelines();
   virtual ~PolygonFinder();
   const NodeCluster* get_cluster() const { return this->node_cluster; }
+  int get_start_x() const { return start_x; }
+  int get_end_x() const { return end_x; }
+  bool transpose() const { return transpose_; }
 };

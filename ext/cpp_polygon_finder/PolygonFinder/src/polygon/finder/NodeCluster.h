@@ -22,6 +22,7 @@
 class Node;
 struct Point;
 struct pf_Options;
+class PolygonFinder;
 
 class NodeCluster {
  private:
@@ -29,6 +30,7 @@ class NodeCluster {
   Node* plot_inner_node(std::vector<Point>& sequence_coords, Node *node, int versus, Node *stop_at, Node *start_node, Node *initial_node);
   std::vector<Node*> plot_sequence;
   void clear_exverted_marks();
+  void collect_exverted_points(Polygon& poly, Node* root_node, Node* next_node);
   void extract_exverted_rings(std::vector<Point>& sequence_coords, std::list<std::vector<Point>>& destination);
   List *inner_plot;
   List *inner_new;
@@ -37,9 +39,11 @@ class NodeCluster {
   int nodes;
   int width;
   int height;
+  PolygonFinder* finder;
+  bool boundary_bounds(const RectBounds& bounds) const;
 
  public:
-  std::vector<uint32_t*> marked_tangents;
+  std::vector<std::pair<Node*, uint32_t*>> marked_tangents;
   std::vector<Point> exverting_positions;
   int get_height() const { return height; }
   pf_Options *options;
@@ -50,7 +54,7 @@ class NodeCluster {
   void compress_coords(std::list<Polygon>& polygons, pf_Options options);
   List *root_nodes;
   std::list<Polygon> polygons;
-  NodeCluster(int h, int w, pf_Options *options);
+  NodeCluster(int h, int w, pf_Options *options, PolygonFinder* finder);
   virtual ~NodeCluster();
   Node* add_node(int min_x, int max_x, int y, char name, int offset, unsigned int class_id = 0);
   void calc_root_nodes();

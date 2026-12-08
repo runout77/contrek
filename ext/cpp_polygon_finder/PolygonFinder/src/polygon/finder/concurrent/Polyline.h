@@ -29,7 +29,10 @@ class InnerPolyline;
 class Polyline : public Partitionable {
  public:
   using Partitionable::Partitionable;
-  Polyline(ShapePool* shape_pool, Tile* tile, std::vector<Point> polygon, const std::optional<RectBounds>& bounds = std::nullopt, unsigned int class_id = 0);
+  Polyline(ShapePool* shape_pool, Tile* tile,
+           std::vector<Point> polygon, const std::optional<RectBounds>& bounds = std::nullopt,
+           unsigned int class_id = 0,
+           const std::optional<std::vector<Point>>& exverted_points = std::nullopt);
   enum Flags : uint32_t {
     TRACKED_OUTER = 1 << 0
   };
@@ -57,9 +60,11 @@ class Polyline : public Partitionable {
   std::string named();
   void set_named(std::string force_named) { this->named_ = force_named; }
   void fill_bounds(RectBounds& target_bounds) const;
+  const std::optional<std::vector<Point>>& exverted_points() const { return exverted_points_; }
 
  private:
   std::vector<Point> raw_;
+  std::optional<std::vector<Point>> exverted_points_;
   int min_x, max_x_, min_y_, max_y_;
   void find_boundary();
   uint32_t flags_ = 0;

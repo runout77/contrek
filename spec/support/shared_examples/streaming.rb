@@ -328,5 +328,170 @@ RSpec.shared_examples "streaming" do
         number_of_tiles: stripes_count
       )
     end
+
+    it "streams planar mode exverting points" do
+      chunk = "  00000000000   " \
+              "  0          0  " \
+              "  0          0  " \
+              "  0          0  " \
+              "  0          0  " \
+              "  0          0  " \
+              "  0          0  " \
+              "  0          0  " \
+              "  0000       0  " \
+              "  00 0       0  " \
+              "  0 00       0  " \
+              "  000000000000  "
+      image = @ascii_bitmap_class.new(chunk, 16)
+      source = @ascii_source_class.new(image)
+      streamer = @raster_streamer_class.new(source, stripe_height: 5)
+      buffer_bitmap = @ascii_bitmap_class.new(" " * streamer.stripe_height * 16, 16)
+
+      streamer.each(buffer_bitmap) do |bitmap, buffer_rows, buffer_size|
+        tile = @polygon_finder_class.new(bitmap,
+          @matcher,
+          nil,
+          {topology: :planar, return_exverted_points: true, processing_height: buffer_rows, versus: :o, bounds: true}).process_info
+        @finder.add_tile(tile)
+      end
+      result = @finder.process_info
+      expect(result.metadata[:width]).to eq(16)
+      expect(result.metadata[:height]).to eq(12)
+      expect(result.points).to match_expected_json
+    end
+
+    it "streams planar mode exverting points case 2" do
+      chunk = "           " \
+              "           " \
+              "           " \
+              "        1  " \
+              "   111 11  " \
+              "   11 111  " \
+              "   111111  " \
+              "  1111     " \
+              "  1111     " \
+              "  1111     " \
+              "  1111     " \
+              "  1111     " \
+              " 111       " \
+              " 111       " \
+              " 111       "
+      image = @ascii_bitmap_class.new(chunk, 11)
+      source = @ascii_source_class.new(image)
+      streamer = @raster_streamer_class.new(source, stripe_height: 6)
+      buffer_bitmap = @ascii_bitmap_class.new(" " * streamer.stripe_height * 11, 11)
+
+      streamer.each(buffer_bitmap) do |bitmap, buffer_rows, buffer_size|
+        tile = @polygon_finder_class.new(bitmap,
+          @matcher,
+          nil,
+          {topology: :planar, return_exverted_points: true, processing_height: buffer_rows, versus: :a, bounds: true}).process_info
+        @finder.add_tile(tile)
+      end
+      result = @finder.process_info
+      expect(result.metadata[:width]).to eq(11)
+      expect(result.metadata[:height]).to eq(15)
+      expect(result.points).to match_expected_json
+
+      image = @ascii_bitmap_class.new(chunk, 11)
+      source = @ascii_source_class.new(image)
+      finder = @vertical_merger_class.new(options: {unsafe_mode: true, compress: {uniq: true, linear: true}})
+      streamer = @raster_streamer_class.new(source, stripe_height: 6)
+      streamer.each(buffer_bitmap) do |bitmap, buffer_rows, buffer_size|
+        tile = @polygon_finder_class.new(bitmap,
+          @matcher,
+          nil,
+          {topology: :planar, return_exverted_points: true, processing_height: buffer_rows, versus: :o, bounds: true}).process_info
+        finder.add_tile(tile)
+      end
+      result = finder.process_info
+      expect(result.points).to match_expected_json(addons: [:o])
+    end
+
+    it "streams planar mode exverting points case 3" do
+      chunk = [
+        "                                                            ",
+        "                                                            ",
+        "                                                            ",
+        "                                                            ",
+        "                                                            ",
+        "                                                            ",
+        "                                                   11       ",
+        "                                                  111       ",
+        "                                                 1111       ",
+        "                                            1111111111      ",
+        "                                          111111111111      ",
+        "                                         1111111111111      ",
+        "                                        1111111111111       ",
+        "                                       1111111111111        ",
+        "                                    11111111111111          ",
+        "                               1111111111111111111          ",
+        "                         1   111111111111111111111          ",
+        "                        11111111111111111111111111          ",
+        "                    11111111111111111111111111111           ",
+        "                 1111    11111111111111111111111            ",
+        "               11111    111111111  1111111111111            ",
+        "            1111111  111111111111  1111111111111            ",
+        "           1111  11 111111111111   1111111111111            ",
+        "          11    1111111111111111   1 11 11111111            ",
+        "          1    1111111111111111      1  1111111             ",
+        "               1 1111111111111          1111111             ",
+        "               111111111111111          111  111            ",
+        "                11111111111111          111   11            ",
+        "                1111111111   1 11 11   1111   11            ",
+        "                111111111    11111111 1111    1             ",
+        "                11111       1111111111111                   ",
+        "               11111 11  111111111111111                    ",
+        "              111 1  1111111111111111111                    ",
+        "              111 1 111111111111111111111                   ",
+        "              1 11111111111111  11111111                    ",
+        "               111111111111111  11111111                    ",
+        "               11111111   11111111111111                    ",
+        "               1111111    1111111111111                     ",
+        "               1111111       111111111                      ",
+        "               1111111       1111111                        ",
+        "               111111        11   1                         ",
+        "               11111        111                             ",
+        "               1111        1111                             ",
+        "              1111       11111                              ",
+        "             1111        11                                 ",
+        "            1111        111                                 ",
+        "         111111       1111                                  ",
+        "        111111       111                                    ",
+        "        111111   1  111                                     ",
+        "       1111111  11 111                                      ",
+        "      1111111111111                                         ",
+        "      11111111111                                           ",
+        "       111111                                               ",
+        "       1111                                                 ",
+        "                                                            ",
+        "                                                            ",
+        "                                                            ",
+        "                                                            ",
+        "                                                            ",
+        "                                                            "
+      ].join
+      image = @ascii_bitmap_class.new(chunk, 60)
+      source = @ascii_source_class.new(image)
+      streamer = @raster_streamer_class.new(source, stripe_height: 60)
+      buffer_bitmap = @ascii_bitmap_class.new(" " * streamer.stripe_height * 60, 60)
+
+      streamer.each(buffer_bitmap) do |bitmap, buffer_rows, buffer_size|
+        tile = @polygon_finder_class.new(bitmap, @matcher, nil, {
+          topology: :planar,
+          return_exverted_points: true,
+          connectivity: 4,
+          processing_height: buffer_rows,
+          versus: :a,
+          bounds: true
+        }).process_info
+        @finder.add_tile(tile)
+      end
+
+      result = @finder.process_info
+      expect(result.metadata[:width]).to eq(60)
+      expect(result.metadata[:height]).to eq(60)
+      expect(result.points).to match_expected_json
+    end
   end
 end

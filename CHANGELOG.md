@@ -187,3 +187,7 @@ All notable changes to this project will be documented in this file.
 ## [1.5.0] - 2026-11-29
 - Added the `topology` option (`complementary` or `planar`) to control contour tracing at diagonal contacts.
 - Planar topology extracts exverted holes as separate interior rings and is available with 4-connectivity only (tile and stripe merging support is still under development).
+
+## [1.5.1] - 2026-12-08
+- Full planar topology support for tile, stripe, concurrent and streaming processing.
+- Contour tracing and interior ring reconstruction in complex raster configurations.

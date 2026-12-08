@@ -63,6 +63,10 @@ Finder::Finder(int number_of_threads, Bitmap *bitmap, Matcher *matcher, const Op
       if (this->options_.multiclass) {
         base_arguments["multiclass"] = true;
       }
+      if (this->options_.topology == Topology::PLANAR) {
+        base_arguments["topology"] = Identifier{"planar"};
+        base_arguments["return_exverted_points"] = true;
+      }
 
       CpuTimer t;
       t.start();
@@ -189,4 +193,15 @@ ProcessResult* Finder::process_info() {
   pr->benchmarks = this->reports;
   // TODO(ema): pr->named_sequence
   return(pr);
+}
+
+void Finder::inherit_topology(const Options& incoming_options) {
+  if (this->input_options.contains("topology")) {
+    return;
+  }
+  const Identifier topology = incoming_options.get<Identifier>("topology", Identifier{"complementary"});
+  this->input_options["topology"] = topology;
+  this->options_.topology = topology == "planar"
+    ? Topology::PLANAR
+    : Topology::COMPLEMENTARY;
 }

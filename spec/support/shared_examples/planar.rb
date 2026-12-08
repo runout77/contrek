@@ -527,5 +527,86 @@ RSpec.shared_examples "planar" do
       ).process_info
       expect(result.points).to match_expected_json
     end
+
+    it "case 28" do
+      chunk = " 11  444  77" \
+              "2 2 5  5 8 8" \
+              "333 6666 999"
+      result = @polygon_finder_class.new(
+        @bitmap_class.new(chunk, 12),
+        @matcher,
+        nil,
+        {topology: :planar, named_sequences: true,
+         return_exverted_points: true,
+         compress: {uniq: true, linear: true}}
+      ).process_info
+      expect(result.points).to match_expected_json
+    end
+
+    it "case 29" do
+      chunk = "     11" \
+              "   22  " \
+              "       " \
+              "33     " \
+              "  44   " \
+              "       " \
+              " 55    " \
+              "   66  "
+      result = @polygon_finder_class.new(
+        @bitmap_class.new(chunk, 7),
+        @matcher,
+        nil,
+        {topology: :planar, named_sequences: true,
+         return_exverted_points: true,
+         compress: {uniq: true, linear: true}}
+      ).process_info
+      expect(result.points).to match_expected_json
+    end
+
+    it "case 30" do
+      chunk = "     11" \
+              "     11" \
+              "   22  " \
+              "       " \
+              "33     " \
+              "33     " \
+              "  44   " \
+              "       " \
+              " 55    " \
+              " 55    " \
+              "   66  "
+      result = @polygon_finder_class.new(
+        @bitmap_class.new(chunk, 7),
+        @matcher,
+        nil,
+        {topology: :planar, named_sequences: true,
+         return_exverted_points: true,
+         compress: {uniq: true, linear: true}}
+      ).process_info
+      expect(result.points).to match_expected_json
+    end
+
+    it "case 31" do
+      chunk = "     11" \
+              "   22  " \
+              "   22  " \
+              "       " \
+              "33     " \
+              "  44   " \
+              "  44   " \
+              "       " \
+              " 55    " \
+              "   66  " \
+              "   66  "
+      result = @polygon_finder_class.new(
+        @bitmap_class.new(chunk, 7),
+        @matcher,
+        nil,
+        {topology: :planar, named_sequences: true,
+         return_exverted_points: true,
+         compress: {uniq: true, linear: true}}
+      ).process_info
+      expect(result.points).to match_expected_json
+    end
   end
 end

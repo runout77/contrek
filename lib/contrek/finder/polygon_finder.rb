@@ -16,7 +16,7 @@ module Contrek
         @matcher = matcher
 
         @test_bitmap = test_bitmap
-        @node_cluster = NodeCluster.new(@processing_height, @options)
+        @node_cluster = NodeCluster.new(@processing_height, self, @options)
         @reports = {}
 
         # 1 finds matching blocks
@@ -95,6 +95,10 @@ module Contrek
 
       def end_x
         @source_bitmap.w
+      end
+
+      def transpose?
+        false
       end
 
       private

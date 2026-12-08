@@ -58,7 +58,7 @@ class Queueable {
     return node;
   }
 
-  void add(QNode<T>* node) {
+  virtual void add(QNode<T>* node) {
     if (!node) return;
     if (node->owner)
         node->owner->rem(node);
@@ -144,7 +144,7 @@ class Queueable {
     size = 0;
   }
 
-  void append(Queueable<T>& q) {
+  virtual void append(Queueable<T>& q) {
     if (q.size == 0) return;
     QNode<T>* current = q.head;
     while (current) {

@@ -6,7 +6,7 @@ RSpec.describe Contrek::Bitmaps::Streaming::RasterStreamer, type: :class do
     @geo_json_streaming_merger = Contrek::Cpp::CPPGeoJsonConcurrentStreamingMerger
     @value_not_matcher_class = CPPValueNotMatcher
     @ascii_bitmap_class = CPPBitMap
-    @polygon_finder_class = CPPPolygonFinder
+    @polygon_finder_class = CPPVerticalPolygonFinder
     @raster_streamer_class = CPPRasterStreamer
     @rgba_not_matcher_class = CPPRGBNotMatcher
     @ascii_source_class = CPPAsciiSource

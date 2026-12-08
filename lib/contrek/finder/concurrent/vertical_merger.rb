@@ -59,6 +59,9 @@ module Contrek
           polygon[:inner] = polygon[:inner].map do |sequence|
             sequence.map(&invert_point)
           end
+          if polygon.key?(:exverted_points)
+            polygon[:exverted_points] = polygon[:exverted_points].map(&invert_point)
+          end
           if polygon.key?(:bounds)
             b = polygon[:bounds]
             polygon[:bounds] = {

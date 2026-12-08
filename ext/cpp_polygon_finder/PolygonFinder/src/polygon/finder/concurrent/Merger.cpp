@@ -36,6 +36,11 @@ void Merger::add_tile(ProcessResult& result)
 { if (validator_) {
     validator_->validate_metadata(result);
   }
+  this->inherit_topology(result.options);
+  if (this->options().topology == Topology::PLANAR &&
+      !result.options.get<bool>("return_exverted_points", false)) {
+    throw std::invalid_argument("Planar merging requires return_exverted_points: true");
+  }
   if (this->height == 0) {
     this->height = result.height;
   } else {
@@ -62,6 +67,7 @@ void Merger::add_tile(ProcessResult& result)
   if (validator_) {
     validator_->validate(result, this->current_x, end_x);
   }
+
   Tile* tile = new Tile(this, this->current_x, end_x, std::to_string(tiles_.size()), tiles_.size(), Benchmarks {0, 0});
   tile->assign_raw_polygons(result.polygons, result.treemap);
   tiles_.queue_push(tile);
@@ -82,6 +88,11 @@ void Merger::translate(ProcessResult& result, int offset) {
     for (Point& p : polygon.outer) p.x += offset;
     for (auto& seq : polygon.inner) {
       for (Point& p : seq) p.x += offset;
+    }
+    if (polygon.exverted_points.has_value()) {
+      for (Point& p : *polygon.exverted_points) {
+        p.x += offset;
+      }
     }
     polygon.bounds.min_x += offset;
     polygon.bounds.max_x += offset;

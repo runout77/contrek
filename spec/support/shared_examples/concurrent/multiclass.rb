@@ -211,7 +211,7 @@ RSpec.shared_examples "multiclass" do
         matcher: nil,
         options: {connectivity: 8, multiclass: true, number_of_tiles: 2, versus: :a, compress: {uniq: true, linear: true}}
       ).process_info
-      expect(result.points).to match_expected_json store_data: true
+      expect(result.points).to match_expected_json
     end
 
     it "multiclass scans case 14" do

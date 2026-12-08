@@ -20,6 +20,7 @@
 
 #include "PolygonFinder/src/polygon/finder/PolygonFinder.h"
 #include "PolygonFinder/src/polygon/finder/PolygonFinder.cpp"
+#include "PolygonFinder/src/polygon/finder/VerticalPolygonFinder.h"
 #include "PolygonFinder/src/polygon/finder/NodeCluster.cpp"
 #include "PolygonFinder/src/polygon/finder/NodeCluster.h"
 #include "PolygonFinder/src/polygon/finder/Node.cpp"
@@ -267,6 +268,15 @@ class To_Ruby<ProcessResult*>
         inner_collection.push(sequence_flat);
       }
       poly_hash[Symbol("inner")] = inner_collection;
+      // EXVERTED_POINTS
+      if (x.exverted_points.has_value()) {
+        Rice::Array exverted_flat;
+        for (const Point& p : *x.exverted_points) {
+          exverted_flat.push(p.x);
+          exverted_flat.push(p.y);
+        }
+        poly_hash[Symbol("exverted_points")] = exverted_flat;
+      }
       // BOUNDS
       if (inject_bounds) {
         Rice::Hash bounds_hash = Rice::Hash();
@@ -352,11 +362,21 @@ ProcessResult ruby_result_to_process_result(Rice::Object rb_result) {
       }
       poly.inner.push_back(hole);
     }
+    // EXVERTED POINTS
+    Rice::Object rb_exverted = rb_poly[Symbol("exverted_points")];
+    if (!rb_exverted.is_nil()) {
+      Rice::Array exverted_flat = (Rice::Array)rb_exverted;
+      auto& points = poly.exverted_points.emplace();
+      for (size_t j = 0; j < exverted_flat.size(); j += 2) {
+        int px = detail::From_Ruby<int>().convert(exverted_flat[j].value());
+        int py = detail::From_Ruby<int>().convert(exverted_flat[j+1].value());
+        points.emplace_back(px, py);
+      }
+    }
     pr.polygons.push_back(poly);
   }
   return pr;
 }
-
 
 }  // namespace Rice::detail
 
@@ -546,6 +566,17 @@ void Init_cpp_polygon_finder() {
     .define_constructor(Constructor<PolygonFinder, Bitmap*, Matcher*, Bitmap*, Options>(), Arg("bitmap"), Arg("matcher"), Arg("test_bitmap") = nullptr, Arg("options") = Rice::Hash(), Rice::Arg("yield_gvl") = true)
     .define_method("get_shapelines", &PolygonFinder::get_shapelines)
     .define_method("process_info", &PolygonFinder::process_info, Rice::Arg("yield_gvl") = true);
+
+  Data_Type<VerticalPolygonFinder> rb_cVerticalPolygonFinder =
+    define_class<VerticalPolygonFinder, PolygonFinder>("CPPVerticalPolygonFinder")
+    .define_constructor(
+      Constructor<VerticalPolygonFinder, Bitmap*, Matcher*, Bitmap*, Options>(),
+      Arg("bitmap"),
+      Arg("matcher"),
+      Arg("test_bitmap") = nullptr,
+      Arg("options") = Rice::Hash(),
+      Rice::Arg("yield_gvl") = true
+    );
 
   Data_Type<Finder> rb_cFinder =
     define_class<Finder>("CPPFinder")

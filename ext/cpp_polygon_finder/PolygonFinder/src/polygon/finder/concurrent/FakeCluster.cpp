@@ -10,5 +10,5 @@
 #include "FakeCluster.h"
 
 FakeCluster::FakeCluster(std::list<Polygon>& polygons, pf_Options options)
-: NodeCluster(0, 0, &options), polygons(polygons) {
+: NodeCluster(0, 0, &options, nullptr), polygons(polygons) {
 }

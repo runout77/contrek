@@ -108,6 +108,10 @@ RSpec.describe Contrek::Cpp::CPPConcurrentFinder, type: :class do
     include_examples "multiclass"
   end
 
+  describe "concurrent" do
+    include_examples "concurrent_planar"
+  end
+
   describe "validation" do
     include_examples "validation"
   end

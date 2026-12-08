@@ -124,14 +124,20 @@ Node* Node::my_next(Node* last, int versus, int mode, bool planar, bool mark_exv
 
   for (size_t checked = 0; checked < size; ++checked) {
     if (!exverted_with(next)) return next;
-    if (tangs_sequence[index] & TANG_EXVERTED) {
-      if (mark_exverted) cluster->exverting_positions.push_back(exverted_pos(next));
-    }
     if (mark_exverted) {
-      auto& reverse = next->tangs_sequence[next->find_tangent_index(this)];
-      if (!(reverse & TANG_EXVERTED)) {
-        cluster->marked_tangents.push_back(&reverse);
-        reverse |= TANG_EXVERTED;
+      auto& tangent = tangs_sequence[index];
+      const bool marked = (tangent & TANG_EXVERTED) != 0;
+      if (marked) {
+        cluster->exverting_positions.push_back(exverted_pos(next));
+      }
+      if (mode == OUTER && marked) {
+        tangent &= ~TANG_EXVERTED;
+      } else {
+        auto& reverse = next->tangs_sequence[next->find_tangent_index(this)];
+        if (!(reverse & TANG_EXVERTED)) {
+          cluster->marked_tangents.emplace_back(next, &reverse);
+          reverse |= TANG_EXVERTED;
+        }
       }
     }
     advance();

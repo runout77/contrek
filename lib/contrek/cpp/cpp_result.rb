@@ -24,6 +24,7 @@ module Contrek
           {bounds: (polygon[:bounds] if polygon.key?(:bounds)),
            outer: self.class.to_points(polygon[:outer]),
            inner: polygon[:inner].map { |s| self.class.to_points(s) },
+           exverted_points: (self.class.to_points(polygon[:exverted_points]) if polygon.key?(:exverted_points)),
            class: (polygon[:class] if polygon.key?(:class))}.compact
         end
       end

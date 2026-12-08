@@ -32,9 +32,11 @@ PolygonFinder::PolygonFinder(Bitmap *bitmap,
                              Bitmap *,
                              const Options& options,
                              int start_x,
-                             int end_x)
+                             int end_x,
+                             bool transpose)
     : start_x(start_x),
       end_x(end_x == -1 ? bitmap->w() : end_x),
+      transpose_(transpose),
       incoming_options_(options),
       source_bitmap(bitmap),
       matcher(matcher)
@@ -45,7 +47,7 @@ PolygonFinder::PolygonFinder(Bitmap *bitmap,
   if (this->processing_height > source_bitmap->h()) {
     throw std::invalid_argument("Option processing_height must be less or equal than image height!");
   }
-  this->node_cluster = new NodeCluster(this->processing_height, source_bitmap->w(), &this->options);
+  this->node_cluster = new NodeCluster(this->processing_height, source_bitmap->w(), &this->options, this);
 
   //= SCAN ==============//
   cpu_timer.start();
