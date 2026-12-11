@@ -4,6 +4,7 @@ RSpec.describe Contrek::Bitmaps::Streaming::RasterStreamer, type: :class do
   before do
     @vertical_merger_class = Contrek::Cpp::CPPConcurrentVerticalMerger
     @geo_json_streaming_merger = Contrek::Cpp::CPPGeoJsonConcurrentStreamingMerger
+    @callback_streaming_merger = Contrek::Cpp::CPPCallbackConcurrentStreamingMerger
     @value_not_matcher_class = CPPValueNotMatcher
     @ascii_bitmap_class = CPPBitMap
     @polygon_finder_class = CPPVerticalPolygonFinder

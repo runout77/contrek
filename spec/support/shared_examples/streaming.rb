@@ -493,5 +493,42 @@ RSpec.shared_examples "streaming" do
       expect(result.metadata[:height]).to eq(60)
       expect(result.points).to match_expected_json
     end
+
+    it "callback streaming" do
+      chunk = "                " \
+              "                " \
+              " 00000000000000 " \
+              " 00000000000000 " \
+              "                " \
+              "                " \
+              "                " \
+              " 000000 0000000 " \
+              " 0    0 0     0 " \
+              " 000000 0000000 "
+      expected_result = []
+      callback = lambda do |polygons|
+        expected_result << polygons.size
+      end
+      finder = @callback_streaming_merger.new(callback:, options: {unsafe_mode: true, compress: {uniq: true, linear: true}})
+      image = @ascii_bitmap_class.new(chunk, 16)
+      source = @ascii_source_class.new(image)
+      streamer = @raster_streamer_class.new(source, stripe_height: 4)
+      buffer_bitmap = @ascii_bitmap_class.new(" " * streamer.stripe_height * 16, 16)
+      total_height = 0
+      streamer.each(buffer_bitmap) do |bitmap, buffer_rows, buffer_size, rows_read|
+        tile = @polygon_finder_class.new(bitmap,
+          @matcher,
+          nil,
+          {processing_height: buffer_rows, versus: :o, bounds: true}).process_info
+        total_height += rows_read
+        finder.add_tile(tile, total_height == source.height)
+      end
+      result = finder.process_info
+      expect(result.metadata[:width]).to eq(16)
+      expect(result.metadata[:height]).to eq(10)
+      expect(result.metadata[:groups]).to eq(3)
+      expect(result.points).to be_empty
+      expect(expected_result).to eq([1, 2])
+    end
   end
 end

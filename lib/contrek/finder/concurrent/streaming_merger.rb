@@ -47,10 +47,14 @@ module Contrek
         if @options.has_key?(:compress) && polygons_to_stream.any?
           FakeCluster.new(polygons_to_stream, @options).compress_coords
         end
-        polygons_to_stream.each do |polygon|
+        stream_raw_polygons(polygons_to_stream)
+        ensure_footer if flush
+      end
+
+      def stream_raw_polygons(polygons)
+        polygons.each do |polygon|
           stream_raw_polygon(polygon)
         end
-        ensure_footer if flush
       end
 
       def stream_raw_polygon(polygon)

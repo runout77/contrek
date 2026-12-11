@@ -191,3 +191,6 @@ All notable changes to this project will be documented in this file.
 ## [1.5.1] - 2026-12-08
 - Full planar topology support for tile, stripe, concurrent and streaming processing.
 - Contour tracing and interior ring reconstruction in complex raster configurations.
+
+### [1.5.2] - 2026-12-11
+- Callback streaming merger for Ruby and C++.

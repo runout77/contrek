@@ -16,13 +16,15 @@
 #include <utility>
 #include <list>
 
-StreamingMerger::StreamingMerger(int number_of_threads,
-                                 const Options& options,
-                                 std::ofstream* stream_to)
+StreamingMerger::StreamingMerger(int number_of_threads, const Options& options, std::ofstream* stream_to)
   : VerticalMerger(number_of_threads, options), stream(stream_to) {
   if (!stream) {
     throw std::invalid_argument("Streaming requires a valid destination output. stream_to cannot be null.");
   }
+}
+
+StreamingMerger::StreamingMerger(int number_of_threads, const Options& options)
+  : VerticalMerger(number_of_threads, options), stream(nullptr) {
 }
 
 void StreamingMerger::add_tile(ProcessResult& result, bool flush)
@@ -58,17 +60,15 @@ void StreamingMerger::stream_polygons(Tile* tile, bool flush) {
       }
       return false;
     }),
-    shapes.end()
-  );
+    shapes.end());
   if (this->options().any_compression() && !polygons_to_stream.empty()) {
     FakeCluster fake_cluster(polygons_to_stream, this->options());
     fake_cluster.compress_coords(polygons_to_stream, this->options());
   }
-  for (Polygon& polygon : polygons_to_stream) {
-    this->stream_raw_polygon(std::move(polygon));
+  this->stream_raw_polygons(polygons_to_stream);
+  if (stream) {
+    stream->flush();
   }
-
-  stream->flush();
 
   if (flush) {
     ensure_footer();
@@ -93,6 +93,12 @@ void StreamingMerger::stream_raw_polygon(const Polygon& polygon) {
       if (i < inner_points.size() - 1) *stream << " ";
     }
     this->write_inner_polygon_end();
+  }
+}
+
+void StreamingMerger::stream_raw_polygons(const std::list<Polygon>& polygons) {
+  for (const Polygon& polygon : polygons) {
+    this->stream_raw_polygon(polygon);
   }
 }
 

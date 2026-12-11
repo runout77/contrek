@@ -14,14 +14,17 @@
 #include <string_view>
 #include <stdexcept>
 #include <vector>
+#include <list>
 
 class StreamingMerger : public VerticalMerger {
  protected:
+  StreamingMerger(int number_of_threads, const Options& options);
   std::ofstream* stream;
   int moved = 0;
 
   void stream_polygons(Tile* tile, bool flush = false);
   virtual void stream_raw_polygon(const Polygon& polygon);
+  virtual void stream_raw_polygons(const std::list<Polygon>& polygons);
   virtual void write_header() = 0;
   virtual void write_footer() = 0;
   virtual void write_outer_polygon_start() = 0;

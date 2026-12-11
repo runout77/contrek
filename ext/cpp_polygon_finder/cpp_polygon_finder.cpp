@@ -117,6 +117,7 @@
 #include "PolygonFinder/src/polygon/finder/concurrent/StreamingMerger.cpp"
 #include "PolygonFinder/src/polygon/finder/concurrent/SvgStreamingMerger.h"
 #include "PolygonFinder/src/polygon/finder/concurrent/GeoJsonStreamingMerger.h"
+#include "PolygonFinder/src/polygon/finder/concurrent/CallbackStreamingMerger.h"
 #include "PolygonFinder/src/polygon/finder/concurrent/ShapePool.h"
 #include "PolygonFinder/src/polygon/finder/concurrent/ShapePool.cpp"
 extern "C" {
@@ -222,6 +223,41 @@ Rice::Object option_value_to_ruby(const OptionValue& option_value) {
   return Rice::Object(Qnil);
 }
 
+Rice::Array points_to_ruby(const std::vector<Point>& points) {
+  Rice::Array result;
+  for (const Point& p : points) {
+    result.push(p.x);
+    result.push(p.y);
+  }
+  return result;
+}
+
+Rice::Hash polygon_to_ruby(const Polygon& polygon,bool inject_bounds,bool multiclass) {
+  Rice::Hash poly_hash;
+  poly_hash[Symbol("outer")] = points_to_ruby(polygon.outer);
+  Rice::Array inner_collection;
+  for (const auto& sequence : polygon.inner) {
+    inner_collection.push(points_to_ruby(sequence));
+  }
+  poly_hash[Symbol("inner")] = inner_collection;
+  if (polygon.exverted_points.has_value()) {
+    poly_hash[Symbol("exverted_points")] =
+      points_to_ruby(*polygon.exverted_points);
+  }
+  if (inject_bounds) {
+    Rice::Hash bounds_hash;
+    bounds_hash[Symbol("min_x")] = polygon.bounds.min_x;
+    bounds_hash[Symbol("max_x")] = polygon.bounds.max_x;
+    bounds_hash[Symbol("min_y")] = polygon.bounds.min_y;
+    bounds_hash[Symbol("max_y")] = polygon.bounds.max_y;
+    poly_hash[Symbol("bounds")] = bounds_hash;
+  }
+  if (multiclass) {
+    poly_hash[Symbol("class")] = polygon.class_id;
+  }
+  return poly_hash;
+}
+
 template<>
 class To_Ruby<ProcessResult*>
 {public:
@@ -248,49 +284,12 @@ class To_Ruby<ProcessResult*>
     return_me[Symbol("number_of_threads")] = pr->number_of_threads;
 
     Rice::Array out;
-    for (Polygon& x : pr->polygons)
-    { Rice::Hash poly_hash = Rice::Hash();
-      // OUTER: std::vector<Point>
-      Rice::Array outer_flat;
-      for (const Point& p : x.outer) {
-        outer_flat.push(p.x);
-        outer_flat.push(p.y);
-      }
-      poly_hash[Symbol("outer")] = outer_flat;
-      // INNER: std::list<std::vector<Point>>
-      Rice::Array inner_collection;
-      for (const std::vector<Point>& sequence : x.inner) {
-        Rice::Array sequence_flat;
-        for (const Point& p : sequence) {
-          sequence_flat.push(p.x);
-          sequence_flat.push(p.y);
-        }
-        inner_collection.push(sequence_flat);
-      }
-      poly_hash[Symbol("inner")] = inner_collection;
-      // EXVERTED_POINTS
-      if (x.exverted_points.has_value()) {
-        Rice::Array exverted_flat;
-        for (const Point& p : *x.exverted_points) {
-          exverted_flat.push(p.x);
-          exverted_flat.push(p.y);
-        }
-        poly_hash[Symbol("exverted_points")] = exverted_flat;
-      }
-      // BOUNDS
-      if (inject_bounds) {
-        Rice::Hash bounds_hash = Rice::Hash();
-        bounds_hash[Symbol("min_x")] = x.bounds.min_x;
-        bounds_hash[Symbol("max_x")] = x.bounds.max_x;
-        bounds_hash[Symbol("min_y")] = x.bounds.min_y;
-        bounds_hash[Symbol("max_y")] = x.bounds.max_y;
-        poly_hash[Symbol("bounds")] = bounds_hash;
-      }
-
-      if(pr->options.contains("multiclass")) {
-        poly_hash[Symbol("class")] = x.class_id;
-      }
-      out.push(poly_hash);
+    for (const Polygon& polygon : pr->polygons) {
+      out.push(polygon_to_ruby(
+        polygon,
+        inject_bounds,
+        pr->options.contains("multiclass")
+      ));
     }
     rr->polygons = out;
 
@@ -412,6 +411,44 @@ GeoJsonStreamingMerger* create_geo_json_streaming_merger(Object self,
                                          Object stream_obj) {
   OfstreamWrapper* wrapper = Rice::detail::From_Ruby<OfstreamWrapper*>().convert(stream_obj.value());
   return new GeoJsonStreamingMerger(number_of_threads, options, &wrapper->get_stream());
+}
+
+CallbackStreamingMerger* create_callback_streaming_merger(
+    Object self,
+    int number_of_threads,
+    Options options,
+    Object callback) {
+
+  if (!rb_respond_to(callback.value(), rb_intern("call"))) {
+    throw std::invalid_argument("Invalid callback.");
+  }
+
+  auto callback_ref = std::shared_ptr<VALUE>(
+    new VALUE(callback.value()),
+    [](VALUE* value) {
+      rb_gc_unregister_address(value);
+      delete value;
+    }
+  );
+
+  rb_gc_register_address(callback_ref.get());
+
+  return new CallbackStreamingMerger(
+    number_of_threads,
+    options,
+    [callback_ref](const std::list<Polygon>& polygons) {
+      Rice::Object rb_callback(*callback_ref);
+      Rice::Array result;
+
+      for (const Polygon& polygon : polygons) {
+        result.push(
+          Rice::detail::polygon_to_ruby(polygon, false, true)
+        );
+      }
+
+      rb_callback.call("call", result);
+    }
+  );
 }
 
 OfstreamWrapper* create_ofstream(Object self, std::string path) {
@@ -622,6 +659,10 @@ void Init_cpp_polygon_finder() {
   rb_csvgstreaming_merger.define_singleton_method("new", &create_svg_streaming_merger);
   Data_Type<GeoJsonStreamingMerger> rb_cgeojsonstreaming_merger = define_class<GeoJsonStreamingMerger, StreamingMerger>("CPPGeoJsonStreamingMerger");
   rb_cgeojsonstreaming_merger.define_singleton_method("new", &create_geo_json_streaming_merger);
+
+  Data_Type<CallbackStreamingMerger> rb_ccallbackstreaming_merger = 
+    define_class<CallbackStreamingMerger, StreamingMerger>("CPPCallbackStreamingMerger");
+  rb_ccallbackstreaming_merger.define_singleton_method("new",&create_callback_streaming_merger);
 
   Module mContrek = define_module("Contrek");
   Module mCpp = define_module_under(mContrek, "Cpp");

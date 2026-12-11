@@ -6,6 +6,7 @@
  * Licensed under the GNU Affero General Public License v3 (AGPLv3).
  * See the LICENSE file in this directory for the full license text.
  */
+
 #include <string>
 #include <vector>
 #include "ClippedPolygonFinder.h"
