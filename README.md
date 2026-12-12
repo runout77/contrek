@@ -1,14 +1,22 @@
 # Contrek
 
-**Contrek** is a standalone **C++17 contour tracing and polygonization library** for raster images.
+**Contrek** is a standalone **C++17 raster polygonization and contour tracing library** designed to process large raster datasets with low memory consumption.
 
-It was originally developed to solve a practical problem: extracting polygons from very large raster images without loading the entire image into memory. Over time the implementation evolved into a reusable library that can process PNG and TIFF/GeoTIFF images as well as raw memory buffers, while preserving polygon topology during the entire tracing process.
+The library supports:
 
-The engine is based on programmable pixel matchers, allowing the caller to decide which pixels belong to the regions being traced. Polygon coordinates can be streamed as they are produced, making the library suitable for datasets that would otherwise require a large amount of RAM. GeoTIFF geolocation can also be preserved when streaming directly to GeoJSON (EPSG:4326).
+- Multiclass polygonization in a single pass.
+- 4-connectivity and 8-connectivity.
+- Integer-grid polygon reconstruction with topology preservation.
+- Parallel processing and progressive stripe merging.
+- End-to-end streaming of raster data and finalized polygons.
+- PNG, TIFF/GeoTIFF and raw memory buffers.
+- Programmable pixel matchers and custom output callbacks.
 
-Although the tracing engine is written in C++, Contrek is also distributed as a Ruby gem exposing almost the complete native API through an idiomatic Ruby interface.
+Contrek can process rasters containing billions of pixels without loading the entire raster or retaining the complete vector output in memory.
 
-A **Python** binding is available 👉 **[here](https://github.com/runout77/contrek-python)**
+For performance comparisons with GDALPolygonize and reproducible topological validation using PostGIS, see the **[benchmark suite](https://github.com/runout77/test_contrek)**.
+
+The C++ engine can be used as a standalone library or through its Ruby and **[Python bindings](https://github.com/runout77/contrek-python)**.
 
 ## About Contrek
 
@@ -26,9 +34,9 @@ The image below shows a simple example. Every non-white pixel is considered part
 
 ## Why Contrek?
 
-Most contour tracing libraries process an image sequentially. That approach is perfectly adequate for many workloads, but it becomes less practical once images become very large or when memory usage starts to matter.
+Contrek reconstructs polygons across tile boundaries directly on the integer pixel grid, without requiring geometric snapping or dissolve operations.
 
-Contrek supports monothread extraction but also different strategies.
+Its processing modes allow applications to balance execution time and memory consumption, making it particularly suitable for large-scale GIS, remote sensing and raster vectorization workloads.
 
 ## Processing modes
 
@@ -197,11 +205,13 @@ The same operation using Contrek's built-in streaming API and progressive PNG de
 <img src="docs/images/modes/mode4.jpg" width="100%" alt="Mode 1">
 </td>
 <td width="60%" valign="top">
-This mode extends the incremental processing used in Mode 3 by streaming the output as well.
-The image is read and processed one tile at a time. Each new tile is immediately merged with the current state. As processing moves forward, whenever a geometry is complete and can no longer be affected by subsequent tiles, it is finalized and written directly to the SVG file.
-This limits both the amount of raster data kept in memory and the accumulation of generated vector geometries. It is particularly well suited to very large datasets or cases where the vector output itself can become significant in size.
+This mode extends input streaming by progressively releasing finalized polygons as soon as they can no longer be affected by subsequent tiles.
 
-**Profile:** low speed; maximum memory efficiency.
+Polygons can be streamed directly to SVG, GeoJSON or a custom callback, allowing integration with spatial databases and external processing pipelines.
+
+This limits memory consumption for both raster input and vector output, making it particularly suitable for very large datasets.
+
+**Profile:** maximum memory efficiency; performance depends on the output destination.
 <br><br>
 <center><img src="docs/images/modes/mode4_panel.jpg" width="80%" alt="Mode 1"></center>
 </td></tr></table>
@@ -254,17 +264,15 @@ Trace polygons from 2 in-memory pattern strings.
 
 ## Benchmarking
 
-Contrek has been benchmarked mainly against OpenCV, which is probably the most widely used library for contour extraction.
+Contrek has been benchmarked against GDALPolygonize using real-world land cover datasets, including ESA WorldCover and NOAA C-CAP, with raster sizes exceeding 15 billion pixels.
 
-The goal was not simply to compare execution times, but also to verify that the reconstructed polygons remain topologically correct after stripe merging, even when processing very large images.
+The benchmarks measure:
 
-The benchmark suite measures three aspects:
+- Execution time, including output writing to PostGIS.
+- Peak process memory consumption.
+- Topological equivalence of the generated polygons.
 
-- execution time;
-- memory usage;
-- consistency of the generated polygons.
-
-The benchmark source code and the datasets used for testing are available here:
+Benchmark results, source code, datasets and reproducible validation procedures are available here:
 
 👉 **[test_contrek](https://github.com/runout77/test_contrek)**
 
@@ -296,7 +304,7 @@ Native C++:
 }
 ```
 
-On the reference machine used for development (AMD Ryzen 7 3700X, Ubuntu, 64 GB RAM), the native implementation is roughly 130× faster for this workload.
+On the reference machine used for development (AMD Ryzen 7 3700X, Ubuntu, 64 GB RAM), the native implementation is roughly 118× faster for this workload.
 
 As always with benchmarks, these numbers should be considered indicative rather than absolute. Actual performance depends on image content, compression settings and hardware.
 
@@ -304,9 +312,9 @@ As always with benchmarks, these numbers should be considered indicative rather 
 
 ### Prerequisites
 
-For small and medium-sized images no special configuration is required.
+For small and medium-sized images, no special configuration is required.
 
-If you expect to process very large images (roughly 20k pixels or more), installing **tcmalloc** is recommended. It generally provides more stable memory behaviour than the default allocator during long-running processing.
+For large raster datasets, **tcmalloc** is recommended, as it can provide more stable memory usage during long-running processing.
 
 ### Ubuntu / Debian
 
@@ -725,7 +733,7 @@ result = Contrek.contour!(
 ```
 
 Each polygon retains its original pixel value in the `class` attribute. Regions belonging to different classes remain separate, while regions of the same class can be merged across tile boundaries.
-Multiclass processing is supported by both the Ruby and native C++ implementations, including streaming mergers.
+Multiclass polygonization is supported by both the Ruby and native C++ implementations, across all processing modes, including parallel processing and end-to-end streaming.
 
 ## Stripe merging
 
@@ -832,8 +840,6 @@ By default, Contrek validates the shared boundaries of adjacent tiles when mergi
 This validation can be disabled by setting `unsafe_mode: true`, avoiding validation overhead when the input geometries are known to be valid.
 
 **Important:** Boundary validation does not verify all the Laws of the Tiles. Users supplying external geometries remain responsible for satisfying every requirement listed above.
-
-**Important:** Boundary validation prioritizes correctness over performance and introduce additional processing overhead. Experienced users who can guarantee that their input geometries satisfy the Laws of the Tiles can enable `unsafe_mode: true` to bypass validation entirely and achieve maximum merging performance. This option can also be useful during debugging to isolate merging issues from validation errors.
 
 ## Results
 
@@ -1107,7 +1113,11 @@ The API intentionally stays close to the concepts used by the Ruby wrapper, maki
 Contrek uses a dual-license model:
 
 - **Ruby gem and wrappers** — [MIT](lib/LICENSE-MIT.md). Free to use in any project, including commercial ones.
-- **C++17 core engine** (`ext/cpp_polygon_finder/PolygonFinder`) — [AGPLv3](ext/cpp_polygon_finder/PolygonFinder/LICENSE_AGPL.txt). If you use the core in a SaaS or closed-source product, you must either open your source or [contact the author](https://github.com/runout77) for a commercial license.
+- **C++17 core engine** (`ext/cpp_polygon_finder/PolygonFinder`) — [AGPLv3](ext/cpp_polygon_finder/PolygonFinder/LICENSE_AGPL.txt). 
+
+A commercial license is available for companies and developers wishing to integrate the C++ engine into proprietary products or services without the obligations of the AGPLv3.
+
+For commercial licensing, integration assistance or technical support, please [contact the author](https://github.com/runout77).
 
 See [LICENSE.md](LICENSE.md) for full details.
 
